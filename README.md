@@ -31,7 +31,7 @@ WhatsApp (self-chat de cada usuário) → worker (1 conexão Baileys por usuári
 
 ## Autenticação
 
-Login por email+senha, implementado na mão (sem NextAuth/Auth.js): JWT assinado com `jose` guardado em cookie httpOnly (~30 dias), senha com `bcryptjs`. Essa escolha não é modismo — este Next.js (v16) renomeou `middleware.ts` para **`proxy.ts`** (`src/proxy.ts`), uma convenção nova que bibliotecas de auth de terceiros não necessariamente suportam ainda; os próprios docs desta versão do Next trazem esse padrão (JWT + cookie + DAL) como referência oficial pra esse caso.
+Login por email+senha, implementado na mão (sem NextAuth/Auth.js): JWT assinado com `jose` guardado em cookie httpOnly (válido por 24 horas a partir do login), senha com `bcryptjs`. Essa escolha não é modismo — este Next.js (v16) renomeou `middleware.ts` para **`proxy.ts`** (`src/proxy.ts`), uma convenção nova que bibliotecas de auth de terceiros não necessariamente suportam ainda; os próprios docs desta versão do Next trazem esse padrão (JWT + cookie + DAL) como referência oficial pra esse caso.
 
 - `/signup` cria uma conta; se não vier de um link de convite, cria também um household novo.
 - `/settings/household` gera um link de convite (`/invite/<token>`, expira em 7 dias ou no primeiro uso) pra outra pessoa entrar no **mesmo** household.

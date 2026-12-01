@@ -3,7 +3,9 @@ import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 
 const SESSION_COOKIE = "session";
-const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
+// Sessao vale 24h a partir do login -- depois disso precisa entrar de novo.
+// Fonte unica pro "exp" do JWT, pro maxTokenAge da verificacao e pro cookie.
+export const SESSION_DURATION_SECONDS = 24 * 60 * 60;
 
 const secretKey = process.env.SESSION_SECRET;
 if (!secretKey) {
@@ -22,14 +24,19 @@ export async function encrypt(payload: SessionPayload): Promise<string> {
   return new SignJWT(payload)
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
-    .setExpirationTime("30d")
+    .setExpirationTime(`${SESSION_DURATION_SECONDS}s`)
     .sign(encodedKey);
 }
 
 export async function decrypt(session: string | undefined): Promise<SessionPayload | undefined> {
   if (!session) return undefined;
   try {
-    const { payload } = await jwtVerify(session, encodedKey, { algorithms: ["HS256"] });
+    // maxTokenAge confere o "iat": derruba tambem tokens antigos emitidos com
+    // validade maior (ex.: os de 30 dias de antes dessa mudanca).
+    const { payload } = await jwtVerify(session, encodedKey, {
+      algorithms: ["HS256"],
+      maxTokenAge: SESSION_DURATION_SECONDS,
+    });
     return payload as SessionPayload;
   } catch {
     return undefined;
@@ -37,7 +44,7 @@ export async function decrypt(session: string | undefined): Promise<SessionPaylo
 }
 
 export async function createSession(userId: string, householdId: string): Promise<void> {
-  const expiresAt = new Date(Date.now() + SESSION_DURATION_MS);
+  const expiresAt = new Date(Date.now() + SESSION_DURATION_SECONDS * 1000);
   const session = await encrypt({ userId, householdId, expiresAt: expiresAt.getTime() });
   const cookieStore = await cookies();
 

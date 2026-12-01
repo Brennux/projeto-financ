@@ -88,6 +88,29 @@ model WhatsAppLinkCode {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
+enum AuthAttemptTipo {
+  login
+  signup
+}
+
+// Tentativas de login/cadastro -- base do limite de tentativas (ver
+// src/lib/auth/tentativas.ts). Fica no Postgres porque na Vercel cada
+// instancia tem memoria propria, entao contador em memoria nao funciona.
+// Sem relacao com User de proposito: tentativas com email inexistente
+// contam igual, pra o bloqueio nao revelar quais contas existem.
+model AuthAttempt {
+  id       String          @id @default(cuid())
+  tipo     AuthAttemptTipo
+  email    String
+  ip       String
+  sucesso  Boolean         @default(false)
+  criadoEm DateTime        @default(now())
+
+  @@index([email, ip, criadoEm])
+  @@index([ip, criadoEm])
+  @@index([criadoEm])
+}
+
 model HouseholdInvite {
   id          String    @id @default(cuid())
   householdId String

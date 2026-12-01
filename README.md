@@ -37,6 +37,8 @@ Login por email+senha, implementado na mão (sem NextAuth/Auth.js): JWT assinado
 - `/settings/household` gera um link de convite (`/invite/<token>`, expira em 7 dias ou no primeiro uso) pra outra pessoa entrar no **mesmo** household.
 - `/settings/whatsapp` conecta o WhatsApp da conta logada (QR exibido na tela, não no terminal).
 - Autorização real (não só redirecionamento de UX) é sempre checada no server — toda rota de API e query são escopadas por `householdId` da sessão.
+- Limite de tentativas (tabela `AuthAttempt`, regras em `src/lib/auth/limite-tentativas.ts`): 5 erros seguidos do mesmo email+IP ou 20 erros do mesmo IP em 15 min bloqueiam o login; 10 cadastros do mesmo IP por hora bloqueiam o cadastro. O histórico é apagado após 7 dias.
+- Cabeçalhos de segurança (anti-iframe, HSTS, Referrer-Policy etc.) ficam em `next.config.ts`.
 
 ## Requisitos
 

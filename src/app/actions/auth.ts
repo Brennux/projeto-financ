@@ -7,6 +7,8 @@ import { createSession, deleteSession } from "@/lib/auth/session";
 import { hashPassword, verifyPassword, DUMMY_HASH } from "@/lib/auth/password";
 import { signupSchema, loginSchema } from "@/lib/validation/auth";
 import { isInviteRedeemable } from "@/lib/household/invites";
+import { iniciarTentativa } from "@/lib/auth/tentativas";
+import { mensagemBloqueio } from "@/lib/auth/limite-tentativas";
 
 export interface AuthFormState {
   error?: string;
@@ -26,6 +28,12 @@ export async function signup(_state: AuthFormState | undefined, formData: FormDa
   }
 
   const { nome, email, password, inviteToken } = parsed.data;
+
+  const tentativa = await iniciarTentativa("signup", email);
+  if (tentativa.bloqueadaAte) {
+    return { error: mensagemBloqueio(tentativa.bloqueadaAte) };
+  }
+
   const senhaHash = await hashPassword(password);
 
   let session: { userId: string; householdId: string };
@@ -66,6 +74,7 @@ export async function signup(_state: AuthFormState | undefined, formData: FormDa
     throw err;
   }
 
+  await tentativa.registrarSucesso();
   await createSession(session.userId, session.householdId);
   redirect("/");
 }
@@ -81,6 +90,15 @@ export async function login(_state: AuthFormState | undefined, formData: FormDat
   }
 
   const { email, password } = parsed.data;
+
+  // Checa o limite antes de olhar a senha: bloqueado nao testa nada, entao
+  // nao da pra continuar adivinhando durante o bloqueio. Vale igual pra email
+  // que nao existe, pra o bloqueio nao revelar quais contas existem.
+  const tentativa = await iniciarTentativa("login", email);
+  if (tentativa.bloqueadaAte) {
+    return { error: mensagemBloqueio(tentativa.bloqueadaAte) };
+  }
+
   const user = await prisma.user.findUnique({ where: { email } });
   // Compara sempre, mesmo se o usuario nao existir, pra login com email
   // inexistente levar o mesmo tempo de senha errada (evita enumerar contas).
@@ -90,6 +108,7 @@ export async function login(_state: AuthFormState | undefined, formData: FormDat
     return { error: "Email ou senha invalidos." };
   }
 
+  await tentativa.registrarSucesso();
   await createSession(user.id, user.householdId);
   redirect("/");
 }

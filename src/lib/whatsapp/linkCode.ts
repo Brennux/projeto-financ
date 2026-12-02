@@ -20,7 +20,23 @@ export type ClaimOutcome =
   | { status: "not_a_code" }
   | { status: "expired_or_invalid" }
   | { status: "already_linked_elsewhere" }
-  | { status: "claimed"; userName: string };
+  | { status: "claimed"; userName: string; transferido: boolean };
+
+const SEM_VINCULO = { whatsAppJid: null, whatsAppJidAlt: null, telefone: null, whatsAppLinkedAt: null } as const;
+
+/**
+ * Outras contas vinculadas a mesma pessoa: qualquer forma do numero (JID
+ * primario ou alternativo PN<->LID) batendo com qualquer forma da conta --
+ * o mesmo criterio de identitiesOverlap(), que e o que findUserByIncomingJid
+ * usa pra decidir de quem e a mensagem.
+ */
+export function vinculosDaMesmaPessoa(identity: IncomingIdentity, exceptoUserId: string): Prisma.UserWhereInput {
+  const formas = [identity.jid, identity.jidAlt].filter((f): f is string => f !== null);
+  return {
+    id: { not: exceptoUserId },
+    OR: [{ whatsAppJid: { in: formas } }, { whatsAppJidAlt: { in: formas } }],
+  };
+}
 
 function generateNumericCode(): string {
   return randomInt(0, 10 ** CODE_LENGTH).toString().padStart(CODE_LENGTH, "0");
@@ -56,20 +72,40 @@ export async function generateLinkCode(userId: string): Promise<{ code: string; 
  * Mesmo padrao atomico do resgate de convite de casa (ver signup() em
  * src/app/actions/auth.ts): reivindica o codigo com um updateMany guardado
  * por usadoEm/expiraEm, e so entao grava a identidade -- tudo numa unica
- * transacao, entao se a gravacao falhar (JID ja pertence a outro usuario) a
- * reivindicacao do codigo tambem desfaz, e nao fica queimado a toa.
+ * transacao, entao se a gravacao falhar a reivindicacao do codigo tambem
+ * desfaz, e nao fica queimado a toa.
+ *
+ * Se o numero ja estava vinculado a outra conta, o vinculo e TRANSFERIDO pra
+ * conta do codigo. Quem manda o codigo prova as duas posses ao mesmo tempo:
+ * esta com o celular (a mensagem sai dele) e gerou o codigo logado na conta.
+ * Ninguem consegue tomar o numero de outra pessoa sem o celular dela.
  */
 export async function claimLinkCode(text: string, identity: IncomingIdentity): Promise<ClaimOutcome> {
   const pending = await prisma.whatsAppLinkCode.findUnique({ where: { code: text } });
   if (!pending) return { status: "not_a_code" };
 
   try {
-    const userName = await prisma.$transaction(async (tx) => {
+    const { userName, transferido } = await prisma.$transaction(async (tx) => {
       const claim = await tx.whatsAppLinkCode.updateMany({
         where: { id: pending.id, usadoEm: null, expiraEm: { gt: new Date() } },
         data: { usadoEm: new Date() },
       });
       if (claim.count === 0) throw new Error("CODIGO_INVALIDO");
+
+      // Desvincula antes de vincular: sem isso, o indice unico de whatsAppJid
+      // barraria a gravacao, ou (se a conta antiga tivesse a outra forma do
+      // numero) as duas ficariam vinculadas e as mensagens podiam cair na
+      // conta antiga.
+      const anteriores = await tx.user.updateMany({
+        where: vinculosDaMesmaPessoa(identity, pending.userId),
+        data: SEM_VINCULO,
+      });
+      if (anteriores.count > 0) {
+        logger.info(
+          { userId: pending.userId, contasDesvinculadas: anteriores.count },
+          "Numero de WhatsApp transferido de outra conta.",
+        );
+      }
 
       const user = await tx.user.update({
         where: { id: pending.userId },
@@ -82,11 +118,13 @@ export async function claimLinkCode(text: string, identity: IncomingIdentity): P
           whatsAppLinkedAt: new Date(),
         },
       });
-      return user.nome;
+      return { userName: user.nome, transferido: anteriores.count > 0 };
     });
-    return { status: "claimed", userName };
+    return { status: "claimed", userName, transferido };
   } catch (err) {
     if (err instanceof Error && err.message === "CODIGO_INVALIDO") return { status: "expired_or_invalid" };
+    // So sobra a corrida: outra conta vinculou o mesmo numero entre o
+    // desvinculo e a gravacao acima.
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
       logger.error({ identity, userId: pending.userId }, "Numero de WhatsApp ja vinculado a outro usuario.");
       return { status: "already_linked_elsewhere" };

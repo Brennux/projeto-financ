@@ -86,7 +86,7 @@ export async function handleMessagesUpsert(sock: WASocket, upsert: BaileysEventM
 
     const linkOutcome = await claimLinkCode(texto, identity);
     if (linkOutcome.status === "claimed") {
-      await replySafely(sock, remoteJid, buildLinkSuccessMessage(linkOutcome.userName));
+      await replySafely(sock, remoteJid, buildLinkSuccessMessage(linkOutcome.userName, linkOutcome.transferido));
       continue;
     }
     if (linkOutcome.status === "expired_or_invalid") {

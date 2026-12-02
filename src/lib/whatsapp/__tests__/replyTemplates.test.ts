@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { buildAlertaOrcamento, buildConfirmationMessage, buildQuantoMessage } from "../replyTemplates";
+import {
+  buildAlertaOrcamento,
+  buildConfirmationMessage,
+  buildLinkSuccessMessage,
+  buildQuantoMessage,
+} from "../replyTemplates";
 import { encontrarCategoria } from "../comandos";
 import { REGRAS_PADRAO } from "@/lib/parser/dictionaries";
 
@@ -60,5 +65,17 @@ describe("encontrarCategoria", () => {
 
   it("devolve null quando nao existe", () => {
     expect(encontrarCategoria("foguete", REGRAS_PADRAO)).toBeNull();
+  });
+});
+
+describe("buildLinkSuccessMessage", () => {
+  it("confirma o vinculo sem aviso quando o numero era livre", () => {
+    const texto = buildLinkSuccessMessage("Breno");
+    expect(texto).toContain("Número vinculado à conta de Breno.");
+    expect(texto).not.toContain("transferido");
+  });
+
+  it("avisa quando o numero foi transferido de outra conta", () => {
+    expect(buildLinkSuccessMessage("Breno", true)).toContain("foi transferido pra esta");
   });
 });

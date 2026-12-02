@@ -247,8 +247,9 @@ export function buildUnrecognizedSenderMessage(): string {
   );
 }
 
-export function buildLinkSuccessMessage(userName: string): string {
-  return `✅ Número vinculado à conta de ${userName}. Agora é só me mandar seus gastos por aqui. Mande *ajuda* pra ver exemplos.`;
+export function buildLinkSuccessMessage(userName: string, transferido = false): string {
+  const aviso = transferido ? " Ele estava ligado a outra conta e foi transferido pra esta." : "";
+  return `✅ Número vinculado à conta de ${userName}.${aviso} Agora é só me mandar seus gastos por aqui. Mande *ajuda* pra ver exemplos.`;
 }
 
 export function buildLinkExpiredMessage(): string {

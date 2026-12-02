@@ -16,6 +16,9 @@ primary_region = "gru"
   source = "baileys_data"
   destination = "/data"
 
+# 512mb e o que a maquina ja usava em producao. Fica assim ate medir o uso
+# real com o CMD novo do Dockerfile (1 processo Node em vez de 3); com folga,
+# da pra voltar pra 256mb (metade do custo).
 [[vm]]
   size = "shared-cpu-1x"
-  memory = "256mb"
+  memory = "512mb"

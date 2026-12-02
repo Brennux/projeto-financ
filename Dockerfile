@@ -15,4 +15,7 @@ COPY src ./src
 
 RUN npx prisma generate
 
-CMD ["npx", "tsx", "src/worker/whatsapp-worker.ts"]
+# `node --import tsx` roda o TypeScript num processo Node so. O antigo
+# `npx tsx` subia 3 (npm do npx, CLI do tsx e o node do script), gastando
+# memoria a toa numa maquina pequena.
+CMD ["node", "--import", "tsx", "src/worker/whatsapp-worker.ts"]

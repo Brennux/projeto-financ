@@ -1,6 +1,33 @@
 import { describe, expect, it } from "vitest";
 import { SignJWT, decodeJwt } from "jose";
-import { encrypt, decrypt, SESSION_DURATION_SECONDS } from "../session";
+import { encrypt, decrypt, emitirToken, tokenDoCabecalho, SESSION_DURATION_SECONDS } from "../session";
+
+describe("tokenDoCabecalho", () => {
+  it("extrai o token de 'Bearer <token>'", () => {
+    expect(tokenDoCabecalho("Bearer abc.def.ghi")).toBe("abc.def.ghi");
+    expect(tokenDoCabecalho("bearer   abc.def.ghi ")).toBe("abc.def.ghi");
+  });
+
+  it("ignora cabecalho ausente ou em outro formato", () => {
+    expect(tokenDoCabecalho(null)).toBeUndefined();
+    expect(tokenDoCabecalho("")).toBeUndefined();
+    expect(tokenDoCabecalho("Bearer")).toBeUndefined();
+    expect(tokenDoCabecalho("Basic dXNlcjpzZW5oYQ==")).toBeUndefined();
+    expect(tokenDoCabecalho("Bearer a b")).toBeUndefined();
+  });
+});
+
+describe("emitirToken", () => {
+  it("emite um token que o decrypt aceita, com a mesma validade do cookie", async () => {
+    const antes = Date.now();
+    const { token, expiresAt } = await emitirToken("user_1", "house_1");
+    const decoded = await decrypt(token);
+
+    expect(decoded?.userId).toBe("user_1");
+    expect(decoded?.householdId).toBe("house_1");
+    expect(expiresAt.getTime() - antes).toBeGreaterThanOrEqual(SESSION_DURATION_SECONDS * 1000);
+  });
+});
 
 const encodedKey = new TextEncoder().encode(process.env.SESSION_SECRET);
 

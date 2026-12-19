@@ -43,9 +43,25 @@ export async function decrypt(session: string | undefined): Promise<SessionPaylo
   }
 }
 
-export async function createSession(userId: string, householdId: string): Promise<void> {
+/**
+ * Mesmo JWT do cookie, entregue direto pra quem nao tem navegador (o app
+ * mobile manda de volta em `Authorization: Bearer <token>`). Mesma validade
+ * de 24h -- um token vazado vale tanto quanto um cookie vazado.
+ */
+export async function emitirToken(userId: string, householdId: string): Promise<{ token: string; expiresAt: Date }> {
   const expiresAt = new Date(Date.now() + SESSION_DURATION_SECONDS * 1000);
-  const session = await encrypt({ userId, householdId, expiresAt: expiresAt.getTime() });
+  const token = await encrypt({ userId, householdId, expiresAt: expiresAt.getTime() });
+  return { token, expiresAt };
+}
+
+/** Extrai o token de um cabecalho `Authorization: Bearer <token>`; undefined se nao for esse formato. */
+export function tokenDoCabecalho(authorization: string | null | undefined): string | undefined {
+  const match = authorization?.match(/^Bearer\s+(\S+)\s*$/i);
+  return match?.[1];
+}
+
+export async function createSession(userId: string, householdId: string): Promise<void> {
+  const { token: session, expiresAt } = await emitirToken(userId, householdId);
   const cookieStore = await cookies();
 
   cookieStore.set(SESSION_COOKIE, session, {

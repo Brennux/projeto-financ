@@ -1,10 +1,19 @@
 import "server-only";
 import { cache } from "react";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { decrypt, type SessionPayload } from "./session";
+import { decrypt, tokenDoCabecalho, type SessionPayload } from "./session";
 
+/**
+ * Navegador manda o cookie; o app mobile manda `Authorization: Bearer`.
+ * Os dois carregam o mesmo JWT, entao toda rota de API escopada por
+ * getOptionalSession() serve as duas origens sem codigo a mais. Se veio
+ * Bearer, ele decide sozinho (token invalido = nao autenticado, sem cair
+ * pro cookie).
+ */
 async function readSession(): Promise<SessionPayload | undefined> {
+  const bearer = tokenDoCabecalho((await headers()).get("authorization"));
+  if (bearer) return decrypt(bearer);
   const cookieStore = await cookies();
   return decrypt(cookieStore.get("session")?.value);
 }

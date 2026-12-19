@@ -5,3 +5,4 @@ node_modules
 .env.local
 .baileys-auth
 src/generated
+mobile

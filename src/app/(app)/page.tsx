@@ -15,6 +15,7 @@ import { TransactionList } from "@/components/dashboard/TransactionList";
 import { PageContainer } from "@/components/shared/PageContainer";
 import { buttonVariants } from "@/components/ui/button";
 import { verifySession } from "@/lib/auth/dal";
+import { chaveDoParametro, dataDoMes } from "@/lib/periodo/mes";
 import { getOrcamentosComGasto } from "@/lib/queries/budgets";
 import { materializarRecorrencias } from "@/lib/recorrencias/server";
 import {
@@ -34,19 +35,16 @@ const dataDeHoje = new Intl.DateTimeFormat("pt-BR", {
   timeZone: "America/Sao_Paulo",
 });
 
-function resolverReferenceDate(mes?: string): Date {
-  if (!mes) return new Date();
-  const data = new Date(`${mes}-01T00:00:00`);
-  return Number.isNaN(data.getTime()) ? new Date() : data;
-}
-
 interface Props {
   searchParams: Promise<{ mes?: string }>;
 }
 
 export default async function DashboardPage({ searchParams }: Props) {
   const { mes } = await searchParams;
-  const referenceDate = resolverReferenceDate(mes);
+  // Mes como texto ("2026-12") ate o ultimo momento: a Date so existe aqui no
+  // servidor, pras consultas. Pro filtro (navegador) vai a chave -- ver periodo/mes.ts.
+  const chaveMes = chaveDoParametro(mes);
+  const referenceDate = dataDoMes(chaveMes);
   const session = await verifySession();
 
   // Lancamentos recorrentes que venceram desde a ultima visita entram antes das consultas.
@@ -80,7 +78,7 @@ export default async function DashboardPage({ searchParams }: Props) {
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <PeriodPicker referenceDate={referenceDate} />
+          <PeriodPicker mes={chaveMes} />
           <Link href="/transactions" className={buttonVariants({ variant: "outline", size: "sm" })}>
             Ver todas as transações
           </Link>

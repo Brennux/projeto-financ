@@ -3,7 +3,7 @@
  * que uma coluna @db.Date devolve) -- sem fuso no meio, "dia 5" e dia 5.
  */
 
-const FUSO_DO_APP = "America/Sao_Paulo";
+export const FUSO_DO_APP = "America/Sao_Paulo";
 
 function diasNoMes(ano: number, mes: number): number {
   return new Date(Date.UTC(ano, mes + 1, 0)).getUTCDate();

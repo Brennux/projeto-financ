@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@/generated/prisma";
 import { createSession, deleteSession } from "@/lib/auth/session";
-import { hashPassword, verifyPassword, DUMMY_HASH } from "@/lib/auth/password";
+import { hashPassword } from "@/lib/auth/password";
+import { autenticar } from "@/lib/auth/login";
 import { signupSchema, loginSchema } from "@/lib/validation/auth";
 import { isInviteRedeemable } from "@/lib/household/invites";
 import { iniciarTentativa } from "@/lib/auth/tentativas";
@@ -89,27 +90,12 @@ export async function login(_state: AuthFormState | undefined, formData: FormDat
     return { fieldErrors: parsed.error.flatten().fieldErrors };
   }
 
-  const { email, password } = parsed.data;
-
-  // Checa o limite antes de olhar a senha: bloqueado nao testa nada, entao
-  // nao da pra continuar adivinhando durante o bloqueio. Vale igual pra email
-  // que nao existe, pra o bloqueio nao revelar quais contas existem.
-  const tentativa = await iniciarTentativa("login", email);
-  if (tentativa.bloqueadaAte) {
-    return { error: mensagemBloqueio(tentativa.bloqueadaAte) };
+  const resultado = await autenticar(parsed.data.email, parsed.data.password);
+  if (!resultado.ok) {
+    return { error: resultado.error };
   }
 
-  const user = await prisma.user.findUnique({ where: { email } });
-  // Compara sempre, mesmo se o usuario nao existir, pra login com email
-  // inexistente levar o mesmo tempo de senha errada (evita enumerar contas).
-  const senhaOk = await verifyPassword(password, user?.senhaHash ?? DUMMY_HASH);
-
-  if (!user || !senhaOk) {
-    return { error: "Email ou senha invalidos." };
-  }
-
-  await tentativa.registrarSucesso();
-  await createSession(user.id, user.householdId);
+  await createSession(resultado.usuario.id, resultado.usuario.householdId);
   redirect("/");
 }
 

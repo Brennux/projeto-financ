@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Prisma-generated client -- not our code.
     "src/generated/**",
+    // App Flutter (Dart) -- tem o proprio analisador (flutter analyze).
+    "mobile/**",
   ]),
 ]);
 

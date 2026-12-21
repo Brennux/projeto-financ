@@ -34,7 +34,7 @@ void main() {
   });
 
   test('Painel tolera listas vazias e valores inteiros', () {
-    final painel = Painel.fromJson({
+    final painel = DadosPainel.fromJson({
       'usuario': {'nome': 'Ana'},
       'resumo': {'receitas': 1000, 'despesas': 250.5, 'saldo': 749.5},
       'saldoAnterior': 0,

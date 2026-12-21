@@ -54,3 +54,22 @@ const Map<String, IconData> _icones = {
 };
 
 IconData iconeDaChave(String? chave) => _icones[chave] ?? Icons.more_horiz;
+
+/// Chaves de cor na ordem do site (src/lib/categorias/cores.ts).
+List<String> get chavesDeCor => _cores.keys.toList();
+
+/// Rotulos das cores pra mostrar na escolha.
+const Map<String, String> rotulosDeCor = {
+  'azul': 'Azul',
+  'laranja': 'Laranja',
+  'agua': 'Verde-água',
+  'amarelo': 'Amarelo',
+  'magenta': 'Rosa',
+  'verde': 'Verde',
+  'violeta': 'Violeta',
+  'vermelho': 'Vermelho',
+  'cinza': 'Cinza',
+};
+
+/// Chaves de icone na ordem do site (src/lib/categorias/icones.ts).
+List<String> get chavesDeIcone => _icones.keys.toList();

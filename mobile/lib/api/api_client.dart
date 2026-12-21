@@ -58,9 +58,9 @@ class ApiClient {
 
   // ------------------------------------------------------------- leitura
 
-  Future<Painel> painel(DateTime mes) async {
+  Future<DadosPainel> painel(DateTime mes) async {
     final json = await _enviar('GET', '/api/mobile/dashboard', query: {'mes': mesParam(mes)});
-    return Painel.fromJson(json as Map<String, dynamic>);
+    return DadosPainel.fromJson(json as Map<String, dynamic>);
   }
 
   Future<List<Transacao>> transacoes(DateTime mes, {String? busca}) async {
@@ -78,6 +78,162 @@ class ApiClient {
   Future<List<Cartao>> cartoes() async {
     final json = await _enviar('GET', '/api/mobile/cartoes');
     return (json as List).map((e) => Cartao.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  void esquecerCategorias() => _categorias = null;
+
+  // ------------------------------------------------------------- cartoes
+
+  /// Todos os cartoes (inclusive arquivados) com a situacao de hoje.
+  Future<List<ResumoCartao>> resumoCartoes() async {
+    final json = await _enviar('GET', '/api/mobile/cartoes/resumo');
+    return (json as List).map((e) => ResumoCartao.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  /// [mes] = chave "YYYY-MM" do vencimento; null = fatura atual.
+  Future<DetalheCartao> cartao(String id, {String? mes}) async {
+    final json = await _enviar('GET', '/api/mobile/cartoes/$id', query: {'mes': mes});
+    return DetalheCartao.fromJson(json as Map<String, dynamic>);
+  }
+
+  Future<void> salvarCartao(
+    String? id, {
+    required String nome,
+    required String cor,
+    required double? limite,
+    required int diaFechamento,
+    required int diaVencimento,
+  }) async {
+    final corpo = {
+      'nome': nome,
+      'cor': cor,
+      'limite': limite,
+      'diaFechamento': diaFechamento,
+      'diaVencimento': diaVencimento,
+    };
+    if (id == null) {
+      await _enviar('POST', '/api/mobile/cartoes', corpo: corpo);
+    } else {
+      await _enviar('PATCH', '/api/mobile/cartoes/$id', corpo: corpo);
+    }
+  }
+
+  Future<void> excluirCartao(String id) => _enviar('DELETE', '/api/mobile/cartoes/$id');
+
+  Future<void> arquivarCartao(String id, bool arquivar) =>
+      _enviar('POST', '/api/mobile/cartoes/$id/arquivar', corpo: {'arquivar': arquivar});
+
+  Future<void> marcarFaturaPaga(String cartaoId, String mes, bool paga) =>
+      _enviar('POST', '/api/mobile/cartoes/$cartaoId/fatura-paga', corpo: {'mes': mes, 'paga': paga});
+
+  // ----------------------------------------------------------- categorias
+
+  Future<void> salvarCategoria(
+    String? id, {
+    required String nome,
+    required List<Tipo> tipos,
+    required String cor,
+    required String icone,
+    required List<String> palavrasChave,
+  }) async {
+    final corpo = {
+      'nome': nome,
+      'tipos': tipos.map((t) => t.name).toList(),
+      'cor': cor,
+      'icone': icone,
+      'palavrasChave': palavrasChave,
+    };
+    if (id == null) {
+      await _enviar('POST', '/api/mobile/categorias', corpo: corpo);
+    } else {
+      await _enviar('PATCH', '/api/mobile/categorias/$id', corpo: corpo);
+    }
+    _categorias = null;
+  }
+
+  Future<void> excluirCategoria(String id) async {
+    await _enviar('DELETE', '/api/mobile/categorias/$id');
+    _categorias = null;
+  }
+
+  // ---------------------------------------------------------- recorrentes
+
+  Future<List<Recorrente>> recorrentes() async {
+    final json = await _enviar('GET', '/api/mobile/recorrentes');
+    return (json as List).map((e) => Recorrente.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  Future<void> salvarRecorrente(
+    String? id, {
+    required Tipo tipo,
+    required double valor,
+    required String categoria,
+    required String descricao,
+    required int diaDoMes,
+  }) async {
+    final corpo = {
+      'tipo': tipo.name,
+      'valor': valor,
+      'categoria': categoria,
+      'descricao': descricao,
+      'diaDoMes': diaDoMes,
+    };
+    if (id == null) {
+      await _enviar('POST', '/api/mobile/recorrentes', corpo: corpo);
+    } else {
+      await _enviar('PATCH', '/api/mobile/recorrentes/$id', corpo: corpo);
+    }
+  }
+
+  Future<void> ativarRecorrente(String id, bool ativo) =>
+      _enviar('POST', '/api/mobile/recorrentes/$id/ativo', corpo: {'ativo': ativo});
+
+  Future<void> excluirRecorrente(String id) => _enviar('DELETE', '/api/mobile/recorrentes/$id');
+
+  // ----------------------------------------------------------- orcamentos
+
+  Future<OrcamentosDoMes> orcamentos(DateTime mes) async {
+    final json = await _enviar('GET', '/api/mobile/orcamentos', query: {'mes': mesParam(mes)});
+    return OrcamentosDoMes.fromJson(json as Map<String, dynamic>);
+  }
+
+  /// Upsert por categoria.
+  Future<void> salvarOrcamento(String categoria, double limite) =>
+      _enviar('POST', '/api/budgets', corpo: {'categoria': categoria, 'limite': limite});
+
+  Future<void> excluirOrcamento(String id) => _enviar('DELETE', '/api/budgets/$id');
+
+  // ------------------------------------------------------------ household
+
+  Future<Household> household() async {
+    final json = await _enviar('GET', '/api/mobile/household');
+    return Household.fromJson(json as Map<String, dynamic>);
+  }
+
+  Future<Convite> criarConvite() async {
+    final json = await _enviar('POST', '/api/mobile/household/convites');
+    return Convite.fromJson(json as Map<String, dynamic>);
+  }
+
+  // ------------------------------------------------------------- whatsapp
+
+  Future<InfoWhatsApp> whatsapp() async {
+    final json = await _enviar('GET', '/api/mobile/whatsapp');
+    return InfoWhatsApp.fromJson(json as Map<String, dynamic>);
+  }
+
+  Future<CodigoWhatsApp> gerarCodigoWhatsApp() async {
+    final json = await _enviar('POST', '/api/mobile/whatsapp/codigo');
+    return CodigoWhatsApp.fromJson(json as Map<String, dynamic>);
+  }
+
+  Future<void> desvincularWhatsApp() => _enviar('DELETE', '/api/mobile/whatsapp/vinculo');
+
+  // ---------------------------------------------------------------- busca
+
+  Future<ResultadoBusca> buscar(String termo) async {
+    final json = await _enviar('GET', '/api/busca', query: {'q': termo});
+    return ResultadoBusca.fromJson(json as Map<String, dynamic>);
   }
 
   // ------------------------------------------------------------- escrita

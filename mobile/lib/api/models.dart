@@ -1,6 +1,10 @@
 /// Modelos das respostas da API (ver src/app/api/mobile/* no Next.js).
 library;
 
+import 'models_gestao.dart';
+
+export 'models_gestao.dart';
+
 enum Tipo {
   despesa,
   receita;
@@ -110,11 +114,19 @@ class Categoria {
     required this.cor,
     required this.icone,
     required this.sistema,
+    this.palavrasChave = const [],
+    this.uso = 0,
   });
 
   final String id;
   final String nome;
   final List<Tipo> tipos;
+
+  /// Palavras que o bot do WhatsApp usa pra cair nesta categoria.
+  final List<String> palavrasChave;
+
+  /// Quantos lancamentos usam esta categoria.
+  final int uso;
 
   /// Chave da paleta fixa (ver ui/categoria_visual.dart).
   final String cor;
@@ -132,6 +144,8 @@ class Categoria {
         cor: json['cor'] as String,
         icone: json['icone'] as String,
         sistema: json['sistema'] as bool? ?? false,
+        palavrasChave: (json['palavrasChave'] as List?)?.cast<String>() ?? const [],
+        uso: json['uso'] as int? ?? 0,
       );
 }
 
@@ -235,8 +249,8 @@ class PontoTendencia {
       );
 }
 
-class Painel {
-  const Painel({
+class DadosPainel {
+  const DadosPainel({
     required this.nomeUsuario,
     required this.resumo,
     required this.saldoAnterior,
@@ -244,6 +258,10 @@ class Painel {
     required this.orcamentos,
     required this.tendencia,
     required this.recentes,
+    this.orcamentoTotal,
+    this.gastosPorPessoa = const [],
+    this.saldoDiario = const [],
+    this.cartoes = const [],
   });
 
   final String nomeUsuario;
@@ -253,8 +271,16 @@ class Painel {
   final List<Orcamento> orcamentos;
   final List<PontoTendencia> tendencia;
   final List<Transacao> recentes;
+  final TotalOrcamentos? orcamentoTotal;
+  final List<GastoPessoa> gastosPorPessoa;
 
-  factory Painel.fromJson(Map<String, dynamic> json) => Painel(
+  /// Saldo acumulado dia a dia (indice 0 = dia 1).
+  final List<double> saldoDiario;
+
+  /// Cartoes ativos com a fatura de hoje (nao depende do mes).
+  final List<ResumoCartao> cartoes;
+
+  factory DadosPainel.fromJson(Map<String, dynamic> json) => DadosPainel(
         nomeUsuario: (json['usuario'] as Map<String, dynamic>?)?['nome'] as String? ?? '',
         resumo: Resumo.fromJson(json['resumo'] as Map<String, dynamic>),
         saldoAnterior: _numero(json['saldoAnterior']),
@@ -262,6 +288,12 @@ class Painel {
         orcamentos: _lista(json['orcamentos'], Orcamento.fromJson),
         tendencia: _lista(json['tendencia'], PontoTendencia.fromJson),
         recentes: _lista(json['recentes'], Transacao.fromJson),
+        orcamentoTotal: json['orcamentoTotal'] is Map<String, dynamic>
+            ? TotalOrcamentos.fromJson(json['orcamentoTotal'] as Map<String, dynamic>)
+            : null,
+        gastosPorPessoa: _lista(json['gastosPorPessoa'], GastoPessoa.fromJson),
+        saldoDiario: (json['saldoDiario'] as List?)?.map(_numero).toList() ?? const [],
+        cartoes: _lista(json['cartoes'], ResumoCartao.fromJson),
       );
 }
 

@@ -7,10 +7,11 @@ import 'auth/auth_controller.dart';
 import 'config.dart';
 import 'telas/inicio_tela.dart';
 import 'telas/login_tela.dart';
+import 'ui/preferencias.dart';
 import 'ui/tema.dart';
+import 'widgets/visual.dart';
 
 final _navegador = GlobalKey<NavigatorState>();
-final _mensagens = GlobalKey<ScaffoldMessengerState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -19,41 +20,50 @@ Future<void> main() async {
 
   final api = ApiClient(baseUrl: apiUrl);
   final auth = AuthController(api);
+  final preferencias = await Preferencias.carregar();
 
   // Token expirou no meio do uso: fecha o que estiver aberto e volta pro login.
   api.onNaoAutenticado = () {
     if (!auth.logado) return;
-    _navegador.currentState?.popUntil((rota) => rota.isFirst);
-    _mensagens.currentState?.showSnackBar(
-      const SnackBar(content: Text('Sua sessão expirou. Entre de novo.')),
-    );
+    final navegador = _navegador.currentState;
+    navegador?.popUntil((rota) => rota.isFirst);
+    final contexto = _navegador.currentContext;
+    if (contexto != null) avisar(contexto, 'Sua sessão expirou. Entre de novo.', tipo: TipoAviso.info);
     auth.sair();
   };
 
   await auth.carregar();
-  runApp(FinancApp(auth: auth));
+  runApp(FinancApp(auth: auth, preferencias: preferencias));
 }
 
 class FinancApp extends StatelessWidget {
-  const FinancApp({super.key, required this.auth});
+  const FinancApp({super.key, required this.auth, required this.preferencias});
 
   final AuthController auth;
+  final Preferencias preferencias;
 
   @override
   Widget build(BuildContext context) {
-    return AppScope(
-      auth: auth,
-      child: MaterialApp(
-        title: 'Financ',
-        debugShowCheckedModeBanner: false,
-        navigatorKey: _navegador,
-        scaffoldMessengerKey: _mensagens,
-        theme: temaClaro,
-        darkTheme: temaEscuro,
-        locale: const Locale('pt', 'BR'),
-        supportedLocales: const [Locale('pt', 'BR')],
-        localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        home: const _Raiz(),
+    return PreferenciasScope(
+      preferencias: preferencias,
+      child: AppScope(
+        auth: auth,
+        child: ListenableBuilder(
+          listenable: preferencias,
+          builder: (context, _) => MaterialApp(
+            title: 'Financ',
+            debugShowCheckedModeBanner: false,
+            navigatorKey: _navegador,
+            theme: criarTema(preferencias.paleta, Brightness.light),
+            darkTheme: criarTema(preferencias.paleta, Brightness.dark),
+            themeMode: preferencias.modo,
+            themeAnimationDuration: const Duration(milliseconds: 450),
+            locale: const Locale('pt', 'BR'),
+            supportedLocales: const [Locale('pt', 'BR')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: const _Raiz(),
+          ),
+        ),
       ),
     );
   }
@@ -64,6 +74,15 @@ class _Raiz extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AppScope.auth(context).logado ? const InicioTela() : const LoginTela();
+    final logado = AppScope.auth(context).logado;
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 500),
+      switchInCurve: curvaSuave,
+      transitionBuilder: (filho, a) => FadeTransition(
+        opacity: a,
+        child: ScaleTransition(scale: Tween(begin: 1.03, end: 1.0).animate(a), child: filho),
+      ),
+      child: logado ? const InicioTela(key: ValueKey('inicio')) : const LoginTela(key: ValueKey('login')),
+    );
   }
 }

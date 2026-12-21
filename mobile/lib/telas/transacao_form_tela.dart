@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
@@ -5,7 +8,10 @@ import '../api/models.dart';
 import '../auth/auth_controller.dart';
 import '../ui/categoria_visual.dart';
 import '../ui/formatos.dart';
+import '../ui/tema.dart';
 import '../widgets/comuns.dart';
+import '../widgets/visual.dart';
+import 'login_tela.dart' show BotaoPrincipal;
 
 /// Novo lancamento (sem [transacao]) ou edicao. Fecha devolvendo a mensagem
 /// pra mostrar na tela anterior; null = cancelou.
@@ -13,9 +19,13 @@ import '../widgets/comuns.dart';
 /// Mesmas regras do site: cartao e parcelas so na criacao e so pra despesa;
 /// no cartao/parcelado a data nao se edita (ela e o vencimento da fatura).
 class TransacaoFormTela extends StatefulWidget {
-  const TransacaoFormTela({super.key, this.transacao});
+  const TransacaoFormTela({super.key, this.transacao, this.tipoInicial, this.noCartao = false});
 
   final Transacao? transacao;
+  final Tipo? tipoInicial;
+
+  /// Atalho "No cartao": ja abre com o primeiro cartao escolhido.
+  final bool noCartao;
 
   @override
   State<TransacaoFormTela> createState() => _TransacaoFormTelaState();
@@ -25,7 +35,6 @@ class _TransacaoFormTelaState extends State<TransacaoFormTela> {
   static const _maximoParcelas = 48;
   static const _valorMaximo = 1000000.0;
 
-  final _form = GlobalKey<FormState>();
   late final TextEditingController _valor;
   late final TextEditingController _descricao;
 
@@ -35,6 +44,7 @@ class _TransacaoFormTelaState extends State<TransacaoFormTela> {
   String? _cartaoId;
   int _parcelas = 1;
   bool _todasAsParcelas = false;
+  String? _erroValor;
   bool _faltaCategoria = false;
 
   List<Categoria> _categorias = [];
@@ -54,7 +64,7 @@ class _TransacaoFormTelaState extends State<TransacaoFormTela> {
     final t = _original;
     _valor = TextEditingController(text: t == null ? '' : valorParaCampo(t.valor));
     _descricao = TextEditingController(text: t?.descricao ?? '');
-    _tipo = t?.tipo ?? Tipo.despesa;
+    _tipo = t?.tipo ?? widget.tipoInicial ?? Tipo.despesa;
     _categoria = t?.categoria;
     final hoje = DateTime.now();
     _data = t?.dataCompra ?? t?.data ?? DateTime(hoje.year, hoje.month, hoje.day);
@@ -78,6 +88,7 @@ class _TransacaoFormTelaState extends State<TransacaoFormTela> {
       setState(() {
         _categorias = categorias;
         _cartoes = cartoes;
+        if (widget.noCartao && cartoes.isNotEmpty) _cartaoId = cartoes.first.id;
         _carregandoOpcoes = false;
         _erroOpcoes = null;
       });
@@ -105,6 +116,8 @@ class _TransacaoFormTelaState extends State<TransacaoFormTela> {
   }
 
   void _mudarTipo(Tipo tipo) {
+    if (tipo == _tipo) return;
+    HapticFeedback.selectionClick();
     setState(() {
       _tipo = tipo;
       if (tipo == Tipo.receita) {
@@ -115,99 +128,6 @@ class _TransacaoFormTelaState extends State<TransacaoFormTela> {
       final categoria = _categoriaEscolhida;
       if (categoria != null && !categoria.aceita(tipo)) _categoria = null;
     });
-  }
-
-  Future<void> _escolherCategoria() async {
-    final opcoes = _categorias.where((c) => c.aceita(_tipo)).toList();
-    final brilho = Theme.of(context).brightness;
-    final escolhida = await _escolherNaLista<String>(
-      titulo: 'Categoria',
-      itens: [
-        for (final c in opcoes)
-          _OpcaoLista(
-            valor: c.nome,
-            titulo: c.nome,
-            icone: iconeDaChave(c.icone),
-            cor: corDaChave(c.cor, brilho),
-            selecionada: c.nome == _categoria,
-          ),
-      ],
-    );
-    if (escolhida != null) {
-      setState(() {
-        _categoria = escolhida;
-        _faltaCategoria = false;
-      });
-    }
-  }
-
-  Future<void> _escolherCartao() async {
-    final brilho = Theme.of(context).brightness;
-    final escolhido = await _escolherNaLista<String>(
-      titulo: 'Forma de pagamento',
-      itens: [
-        _OpcaoLista(
-          valor: '',
-          titulo: 'Sem cartão',
-          subtitulo: 'Dinheiro, Pix, débito',
-          icone: Icons.payments_outlined,
-          cor: Theme.of(context).colorScheme.primary,
-          selecionada: _cartaoId == null,
-        ),
-        for (final c in _cartoes)
-          _OpcaoLista(
-            valor: c.id,
-            titulo: c.nome,
-            subtitulo: 'Fecha dia ${c.diaFechamento} · vence dia ${c.diaVencimento}',
-            icone: Icons.credit_card,
-            cor: corDaChave(c.cor, brilho),
-            selecionada: c.id == _cartaoId,
-          ),
-      ],
-    );
-    if (escolhido != null) setState(() => _cartaoId = escolhido.isEmpty ? null : escolhido);
-  }
-
-  Future<T?> _escolherNaLista<T>({required String titulo, required List<_OpcaoLista<T>> itens}) {
-    return showModalBottomSheet<T>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (contexto) => SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(contexto).height * 0.75),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-                child: Text(titulo, style: Theme.of(contexto).textTheme.titleLarge),
-              ),
-              Flexible(
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    for (final item in itens)
-                      ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: item.cor.withValues(alpha: 0.15),
-                          foregroundColor: item.cor,
-                          child: Icon(item.icone, size: 20),
-                        ),
-                        title: Text(item.titulo),
-                        subtitle: item.subtitulo == null ? null : Text(item.subtitulo!),
-                        trailing: item.selecionada ? const Icon(Icons.check) : null,
-                        onTap: () => Navigator.of(contexto).pop(item.valor),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   Future<void> _escolherData() async {
@@ -221,11 +141,22 @@ class _TransacaoFormTelaState extends State<TransacaoFormTela> {
   }
 
   Future<void> _salvar() async {
-    final valido = _form.currentState!.validate();
-    setState(() => _faltaCategoria = _categoria == null);
-    if (!valido || _categoria == null) return;
+    final valor = lerValor(_valor.text);
+    String? erroValor;
+    if (valor == null) {
+      erroValor = 'Informe um valor maior que zero.';
+    } else if (valor > _valorMaximo) {
+      erroValor = 'Valor máximo: ${moeda(_valorMaximo)}.';
+    }
+    setState(() {
+      _erroValor = erroValor;
+      _faltaCategoria = _categoria == null;
+    });
+    if (erroValor != null || _categoria == null) {
+      HapticFeedback.heavyImpact();
+      return;
+    }
 
-    final valor = lerValor(_valor.text)!;
     final descricao = _descricao.text.trim().isEmpty ? null : _descricao.text.trim();
     final api = AppScope.api(context);
 
@@ -237,7 +168,7 @@ class _TransacaoFormTelaState extends State<TransacaoFormTela> {
         await api.editarTransacao(
           original.id,
           tipo: _tipo,
-          valor: valor,
+          valor: valor!,
           categoria: _categoria!,
           descricao: descricao,
           data: _dataEditavel ? _data : null,
@@ -248,7 +179,7 @@ class _TransacaoFormTelaState extends State<TransacaoFormTela> {
         final despesa = _tipo == Tipo.despesa;
         final criadas = await api.criarTransacao(
           tipo: _tipo,
-          valor: valor,
+          valor: valor!,
           categoria: _categoria!,
           descricao: descricao,
           data: _data,
@@ -261,13 +192,13 @@ class _TransacaoFormTelaState extends State<TransacaoFormTela> {
     } catch (e) {
       if (!mounted || e is NaoAutenticadoException) return;
       setState(() => _salvando = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(mensagemDeErro(e))));
+      avisar(context, mensagemDeErro(e), tipo: TipoAviso.erro);
     }
   }
 
   Future<void> _excluir() async {
     final t = _original!;
-    final cores = Theme.of(context).colorScheme;
+    final cores = context.cores;
     final escolha = await showDialog<String>(
       context: context,
       builder: (contexto) => AlertDialog(
@@ -282,7 +213,7 @@ class _TransacaoFormTelaState extends State<TransacaoFormTela> {
           if (t.parcelada)
             TextButton(onPressed: () => Navigator.of(contexto).pop('uma'), child: const Text('Só esta parcela')),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: cores.error, foregroundColor: cores.onError),
+            style: FilledButton.styleFrom(backgroundColor: cores.perigo, foregroundColor: Colors.white),
             onPressed: () => Navigator.of(contexto).pop(t.parcelada ? 'todas' : 'uma'),
             child: Text(t.parcelada ? 'Todas as parcelas' : 'Excluir'),
           ),
@@ -299,230 +230,521 @@ class _TransacaoFormTelaState extends State<TransacaoFormTela> {
     } catch (e) {
       if (!mounted || e is NaoAutenticadoException) return;
       setState(() => _salvando = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(mensagemDeErro(e))));
+      avisar(context, mensagemDeErro(e), tipo: TipoAviso.erro);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final titulo = _editando ? 'Editar' : (_tipo == Tipo.despesa ? 'Nova despesa' : 'Nova receita');
     return Scaffold(
-      appBar: AppBar(
-        title: Text(_editando ? 'Editar lançamento' : 'Novo lançamento'),
-        actions: [
-          if (_editando)
-            IconButton(
-              tooltip: 'Excluir',
-              icon: const Icon(Icons.delete_outline),
-              onPressed: _salvando ? null : _excluir,
+      backgroundColor: Colors.transparent,
+      body: FundoAmbiente(
+        intensidade: 0.55,
+        child: Column(
+          children: [
+            CabecalhoTela(
+              titulo: titulo,
+              acoes: [
+                if (_editando)
+                  BotaoIcone(icone: Icons.delete_outline_rounded, dica: 'Excluir', onTap: _salvando ? null : _excluir),
+              ],
             ),
-        ],
+            Expanded(
+              child: _carregandoOpcoes
+                  ? const Center(child: CircularProgressIndicator())
+                  : _erroOpcoes != null
+                      ? MensagemErro(
+                          mensagem: _erroOpcoes!,
+                          onTentarDeNovo: () {
+                            setState(() => _carregandoOpcoes = true);
+                            _carregarOpcoes();
+                          },
+                        )
+                      : _formulario(context),
+            ),
+          ],
+        ),
       ),
-      body: _carregandoOpcoes
-          ? const Center(child: CircularProgressIndicator())
-          : _erroOpcoes != null
-              ? MensagemErro(
-                  mensagem: _erroOpcoes!,
-                  onTentarDeNovo: () {
-                    setState(() => _carregandoOpcoes = true);
-                    _carregarOpcoes();
-                  },
-                )
-              : _formulario(context),
     );
   }
 
   Widget _formulario(BuildContext context) {
-    final tema = Theme.of(context);
+    final cores = context.cores;
     final original = _original;
     final despesa = _tipo == Tipo.despesa;
-    final categoria = _categoriaEscolhida;
     final cartao = _cartaoEscolhido;
     final valorDigitado = lerValor(_valor.text);
     final mostraCartao = !_editando && despesa && _cartoes.isNotEmpty;
     final mostraParcelas = !_editando && despesa;
+    final corTipo = despesa ? cores.despesa : cores.receita;
+    final categorias = _categorias.where((c) => c.aceita(_tipo)).toList();
 
-    return Form(
-      key: _form,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-        children: [
-          if (original != null && (original.autorNome != null || original.origem == 'whatsapp'))
-            Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: Text(
-                [
-                  if (original.autorNome != null) 'Lançado por ${primeiroNome(original.autorNome!)}',
-                  if (original.origem == 'whatsapp') 'via WhatsApp',
-                  if (original.origem == 'recorrente') 'lançamento recorrente',
-                ].join(' · '),
-                style: tema.textTheme.bodySmall?.copyWith(color: tema.colorScheme.onSurfaceVariant),
-              ),
+    return ListView(
+      physics: const BouncingScrollPhysics(),
+      padding: EdgeInsets.fromLTRB(20, 4, 20, MediaQuery.of(context).padding.bottom + 24),
+      children: [
+        if (original != null && (original.autorNome != null || original.origem != 'manual'))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(
+              [
+                if (original.autorNome != null) 'Lançado por ${primeiroNome(original.autorNome!)}',
+                if (original.origem == 'whatsapp') 'via WhatsApp',
+                if (original.origem == 'recorrente') 'lançamento recorrente',
+              ].join(' · '),
+              style: TextStyle(fontSize: 12.5, color: cores.textoMudo),
             ),
-          SegmentedButton<Tipo>(
-            segments: const [
-              ButtonSegment(value: Tipo.despesa, label: Text('Despesa'), icon: Icon(Icons.north_east)),
-              ButtonSegment(value: Tipo.receita, label: Text('Receita'), icon: Icon(Icons.south_west)),
-            ],
-            selected: {_tipo},
-            onSelectionChanged: _podeMudarTipo ? (s) => _mudarTipo(s.first) : null,
           ),
-          const SizedBox(height: 20),
-          TextFormField(
+        _AlternarTipo(tipo: _tipo, habilitado: _podeMudarTipo, onMudar: _mudarTipo),
+        const SizedBox(height: 24),
+        // Valor grande no centro.
+        Text(
+          original?.parcelada ?? false
+              ? 'Valor desta parcela'
+              : _parcelas > 1
+                  ? 'Valor total'
+                  : 'Quanto?',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: cores.textoMudo, fontSize: 13),
+        ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Text(
+              r'R$',
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: corTipo.withValues(alpha: 0.7)),
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: IntrinsicWidth(
+          child: TextField(
             controller: _valor,
             autofocus: !_editando,
+            textAlign: TextAlign.left,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            textInputAction: TextInputAction.next,
-            style: tema.textTheme.headlineSmall,
+            autocorrect: false,
+            enableSuggestions: false,
+            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
+            onChanged: (_) => setState(() => _erroValor = null),
+            cursorColor: corTipo,
+            style: TextStyle(
+              fontSize: 48,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -2,
+              color: corTipo,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
             decoration: InputDecoration(
-              labelText: original?.parcelada ?? false
-                  ? 'Valor desta parcela'
-                  : _parcelas > 1
-                      ? 'Valor total'
-                      : 'Valor',
-              prefixText: r'R$ ',
-            ),
-            onChanged: (_) => setState(() {}),
-            validator: (texto) {
-              final valor = lerValor(texto ?? '');
-              if (valor == null) return 'Informe um valor maior que zero.';
-              if (valor > _valorMaximo) return 'Valor máximo: ${moeda(_valorMaximo)}.';
-              return null;
-            },
-          ),
-          const SizedBox(height: 16),
-          TextFormField(
-            controller: _descricao,
-            textCapitalization: TextCapitalization.sentences,
-            textInputAction: TextInputAction.done,
-            decoration: const InputDecoration(labelText: 'Descrição (opcional)', hintText: 'Ex.: mercado do mês'),
-          ),
-          const SizedBox(height: 16),
-          _CampoEscolha(
-            rotulo: 'Categoria',
-            valor: _categoria,
-            icone: categoria == null ? Icons.category_outlined : iconeDaChave(categoria.icone),
-            corIcone: categoria == null ? null : corDaChave(categoria.cor, tema.brightness),
-            erro: _faltaCategoria ? 'Escolha uma categoria.' : null,
-            onTap: _escolherCategoria,
-          ),
-          if (mostraCartao) ...[
-            const SizedBox(height: 16),
-            _CampoEscolha(
-              rotulo: 'Pagamento',
-              valor: cartao?.nome ?? 'Sem cartão',
-              icone: cartao == null ? Icons.payments_outlined : Icons.credit_card,
-              corIcone: cartao == null ? null : corDaChave(cartao.cor, tema.brightness),
-              onTap: _escolherCartao,
-            ),
-          ],
-          const SizedBox(height: 16),
-          _CampoEscolha(
-            rotulo: cartao != null || _parcelas > 1 || original?.dataCompra != null ? 'Data da compra' : 'Data',
-            valor: dataCurta(_data),
-            icone: Icons.event_outlined,
-            ajuda: !_dataEditavel
-                ? 'No cartão ou parcelado a data não muda. Para mudar, exclua e lance de novo.'
-                : cartao != null
-                    ? 'Conta no mês de vencimento da fatura.'
-                    : null,
-            onTap: _dataEditavel ? _escolherData : null,
-          ),
-          if (mostraParcelas) ...[
-            const SizedBox(height: 16),
-            _SeletorParcelas(
-              parcelas: _parcelas,
-              maximo: _maximoParcelas,
-              valorParcela: valorDigitado == null ? null : valorDigitado / _parcelas,
-              onMudar: (n) => setState(() => _parcelas = n),
-            ),
-          ],
-          if (original != null && original.parcelada) ...[
-            const SizedBox(height: 8),
-            SwitchListTile(
+              filled: false,
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              hintText: '0,00',
+              hintStyle: TextStyle(color: corTipo.withValues(alpha: 0.35)),
               contentPadding: EdgeInsets.zero,
-              value: _todasAsParcelas,
-              onChanged: (v) => setState(() => _todasAsParcelas = v),
-              title: const Text('Aplicar a todas as parcelas'),
-              subtitle: const Text('Descrição e categoria mudam na compra inteira; o valor só nesta parcela.'),
+              isDense: true,
+            ),
+          ),
+              ),
             ),
           ],
+        ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          child: _erroValor == null
+              ? const SizedBox(width: double.infinity)
+              : Text(_erroValor!, textAlign: TextAlign.center, style: TextStyle(color: cores.perigo, fontSize: 13)),
+        ),
+        const SizedBox(height: 18),
+        TextField(
+          controller: _descricao,
+          textCapitalization: TextCapitalization.sentences,
+          textInputAction: TextInputAction.done,
+          decoration: const InputDecoration(
+            hintText: 'Descrição (opcional) — ex.: mercado do mês',
+            prefixIcon: Icon(Icons.notes_rounded),
+          ),
+        ),
+        const SizedBox(height: 24),
+        Row(
+          children: [
+            const Expanded(child: Sobrescrito('Categoria')),
+            if (_faltaCategoria) Text('Escolha uma', style: TextStyle(color: cores.perigo, fontSize: 12.5)),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final c in categorias)
+              _ChipCategoria(
+                categoria: c,
+                selecionada: c.nome == _categoria,
+                onTap: () => setState(() {
+                  _categoria = c.nome;
+                  _faltaCategoria = false;
+                }),
+              ),
+          ],
+        ),
+        if (mostraCartao) ...[
           const SizedBox(height: 24),
-          FilledButton(
-            onPressed: _salvando ? null : _salvar,
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-            child: _salvando
-                ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
-                : Text(_editando ? 'Salvar alterações' : 'Lançar'),
+          const Sobrescrito('Pagamento'),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 64,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              clipBehavior: Clip.none,
+              children: [
+                _ChipPagamento(
+                  nome: 'Sem cartão',
+                  detalhe: 'Pix, débito, dinheiro',
+                  cor: null,
+                  selecionado: _cartaoId == null,
+                  onTap: () => setState(() => _cartaoId = null),
+                ),
+                for (final c in _cartoes)
+                  _ChipPagamento(
+                    nome: c.nome,
+                    detalhe: 'fecha ${dia2(c.diaFechamento)} · vence ${dia2(c.diaVencimento)}',
+                    cor: c.cor,
+                    selecionado: c.id == _cartaoId,
+                    onTap: () => setState(() => _cartaoId = c.id),
+                  ),
+              ],
+            ),
           ),
         ],
-      ),
+        const SizedBox(height: 24),
+        Sobrescrito(cartao != null || _parcelas > 1 || original?.dataCompra != null ? 'Data da compra' : 'Data'),
+        const SizedBox(height: 10),
+        _SeletorData(data: _data, habilitado: _dataEditavel, onMudar: (d) => setState(() => _data = d), onOutra: _escolherData),
+        if (!_dataEditavel || cartao != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              !_dataEditavel
+                  ? 'No cartão ou parcelado a data não muda. Para mudar, exclua e lance de novo.'
+                  : 'Conta no mês de vencimento da fatura.',
+              style: TextStyle(fontSize: 12, color: cores.textoMudo),
+            ),
+          ),
+        if (mostraParcelas) ...[
+          const SizedBox(height: 24),
+          _SeletorParcelas(
+            parcelas: _parcelas,
+            maximo: _maximoParcelas,
+            valorParcela: valorDigitado == null ? null : valorDigitado / _parcelas,
+            onMudar: (n) => setState(() => _parcelas = n),
+          ),
+        ],
+        if (original != null && original.parcelada) ...[
+          const SizedBox(height: 14),
+          Painel(
+            padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Aplicar a todas as parcelas', style: TextStyle(fontWeight: FontWeight.w600)),
+                      Text('Descrição e categoria mudam na compra inteira; o valor só nesta parcela.',
+                          style: TextStyle(fontSize: 12)),
+                    ],
+                  ),
+                ),
+                Switch(value: _todasAsParcelas, onChanged: (v) => setState(() => _todasAsParcelas = v)),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 28),
+        BotaoPrincipal(
+          rotulo: _editando ? 'Salvar alterações' : (despesa ? 'Lançar despesa' : 'Lançar receita'),
+          icone: Icons.check_rounded,
+          carregando: _salvando,
+          onTap: _salvar,
+        ),
+      ],
     );
   }
 }
 
-class _OpcaoLista<T> {
-  const _OpcaoLista({
-    required this.valor,
-    required this.titulo,
-    required this.icone,
-    required this.cor,
-    required this.selecionada,
-    this.subtitulo,
-  });
+/// Despesa | Receita com a pilula deslizando (vermelha/verde).
+class _AlternarTipo extends StatelessWidget {
+  const _AlternarTipo({required this.tipo, required this.habilitado, required this.onMudar});
 
-  final T valor;
-  final String titulo;
-  final String? subtitulo;
-  final IconData icone;
-  final Color cor;
-  final bool selecionada;
-}
-
-/// Campo que abre um seletor ao tocar (categoria, cartao, data), com a cara
-/// dos outros campos do formulario.
-class _CampoEscolha extends StatelessWidget {
-  const _CampoEscolha({
-    required this.rotulo,
-    required this.valor,
-    required this.icone,
-    required this.onTap,
-    this.corIcone,
-    this.erro,
-    this.ajuda,
-  });
-
-  final String rotulo;
-  final String? valor;
-  final IconData icone;
-  final Color? corIcone;
-  final String? erro;
-  final String? ajuda;
-  final VoidCallback? onTap;
+  final Tipo tipo;
+  final bool habilitado;
+  final ValueChanged<Tipo> onMudar;
 
   @override
   Widget build(BuildContext context) {
-    final habilitado = onTap != null;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(4),
-      child: InputDecorator(
-        isEmpty: valor == null,
-        decoration: InputDecoration(
-          labelText: rotulo,
-          enabled: habilitado,
-          errorText: erro,
-          helperText: ajuda,
-          helperMaxLines: 3,
-          prefixIcon: Icon(icone, color: habilitado ? corIcone : null),
-          suffixIcon: habilitado ? const Icon(Icons.expand_more) : null,
+    final cores = context.cores;
+    final despesa = tipo == Tipo.despesa;
+    final cor = despesa ? cores.despesa : cores.receita;
+
+    Widget opcao(Tipo t, IconData icone, String rotulo) {
+      final ativo = t == tipo;
+      return Expanded(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: habilitado ? () => onMudar(t) : null,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icone, size: 18, color: ativo ? Colors.white : cores.textoMudo),
+              const SizedBox(width: 6),
+              AnimatedDefaultTextStyle(
+                duration: const Duration(milliseconds: 200),
+                style: TextStyle(
+                  fontFamily: fonteApp,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 14.5,
+                  color: ativo ? Colors.white : cores.textoMudo,
+                ),
+                child: Text(rotulo),
+              ),
+            ],
+          ),
         ),
-        child: Text(valor ?? ''),
+      );
+    }
+
+    return Opacity(
+      opacity: habilitado ? 1 : 0.6,
+      child: Container(
+        height: 50,
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: cores.card.withValues(alpha: cores.escuro ? 0.6 : 0.9),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: cores.borda),
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            AnimatedAlign(
+              duration: const Duration(milliseconds: 380),
+              curve: curvaSuave,
+              alignment: despesa ? Alignment.centerLeft : Alignment.centerRight,
+              child: FractionallySizedBox(
+                widthFactor: 0.5,
+                heightFactor: 1,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 300),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(999),
+                    color: cor,
+                    boxShadow: [BoxShadow(color: cor.withValues(alpha: 0.45), blurRadius: 18, spreadRadius: -6, offset: const Offset(0, 6))],
+                  ),
+                ),
+              ),
+            ),
+            Row(
+              children: [
+                opcao(Tipo.despesa, Icons.north_east_rounded, 'Despesa'),
+                opcao(Tipo.receita, Icons.south_west_rounded, 'Receita'),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _SeletorParcelas extends StatelessWidget {
+class _ChipCategoria extends StatelessWidget {
+  const _ChipCategoria({required this.categoria, required this.selecionada, required this.onTap});
+
+  final Categoria categoria;
+  final bool selecionada;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cores = context.cores;
+    final cor = corDaChave(categoria.cor, Theme.of(context).brightness);
+    return Pressionavel(
+      onTap: onTap,
+      escala: 0.92,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        curve: curvaSuave,
+        padding: const EdgeInsets.fromLTRB(8, 7, 14, 7),
+        decoration: BoxDecoration(
+          color: selecionada ? cor.withValues(alpha: 0.2) : cores.card.withValues(alpha: cores.escuro ? 0.55 : 0.9),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: selecionada ? cor : cores.borda, width: selecionada ? 1.5 : 1),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 26,
+              height: 26,
+              decoration: BoxDecoration(color: cor.withValues(alpha: selecionada ? 1 : 0.18), shape: BoxShape.circle),
+              child: Icon(iconeDaChave(categoria.icone), size: 15, color: selecionada ? Colors.white : cor),
+            ),
+            const SizedBox(width: 7),
+            Text(
+              categoria.nome,
+              style: TextStyle(fontWeight: selecionada ? FontWeight.w700 : FontWeight.w500, fontSize: 13.5),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Mini-cartao (com o degrade da cor) ou "Sem cartao".
+class _ChipPagamento extends StatelessWidget {
+  const _ChipPagamento({
+    required this.nome,
+    required this.detalhe,
+    required this.cor,
+    required this.selecionado,
+    required this.onTap,
+  });
+
+  final String nome;
+  final String detalhe;
+  final String? cor;
+  final bool selecionado;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cores = context.cores;
+    final base = cor == null ? null : corDaChave(cor, Brightness.light);
+    return Padding(
+      padding: const EdgeInsets.only(right: 10),
+      child: Pressionavel(
+        onTap: onTap,
+        escala: 0.94,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          width: 150,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            gradient: base == null
+                ? null
+                : LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [base, Color.lerp(base, Colors.black, 0.45)!],
+                  ),
+            color: base == null ? cores.card.withValues(alpha: cores.escuro ? 0.6 : 0.9) : null,
+            border: Border.all(
+              color: selecionado ? cores.texto : (base == null ? cores.borda : Colors.white.withValues(alpha: 0.15)),
+              width: selecionado ? 2 : 1,
+            ),
+            boxShadow: selecionado && base != null
+                ? [BoxShadow(color: base.withValues(alpha: 0.5), blurRadius: 16, spreadRadius: -6, offset: const Offset(0, 6))]
+                : null,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      nome,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontWeight: FontWeight.w700, color: base == null ? cores.texto : Colors.white),
+                    ),
+                  ),
+                  if (selecionado)
+                    Icon(Icons.check_circle_rounded, size: 16, color: base == null ? cores.primaria : Colors.white),
+                ],
+              ),
+              Text(
+                detalhe,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: base == null ? cores.textoMudo : Colors.white.withValues(alpha: 0.8),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Hoje | Ontem | outra data.
+class _SeletorData extends StatelessWidget {
+  const _SeletorData({required this.data, required this.habilitado, required this.onMudar, required this.onOutra});
+
+  final DateTime data;
+  final bool habilitado;
+  final ValueChanged<DateTime> onMudar;
+  final VoidCallback onOutra;
+
+  @override
+  Widget build(BuildContext context) {
+    final cores = context.cores;
+    final agora = DateTime.now();
+    final hoje = DateTime(agora.year, agora.month, agora.day);
+    final ontem = hoje.subtract(const Duration(days: 1));
+    final outra = data != hoje && data != ontem;
+
+    Widget chip(String rotulo, bool ativo, VoidCallback onTap, {IconData? icone}) => Expanded(
+          child: Pressionavel(
+            onTap: habilitado ? onTap : null,
+            escala: 0.95,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              height: 46,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: ativo ? cores.primaria.withValues(alpha: 0.18) : cores.card.withValues(alpha: cores.escuro ? 0.55 : 0.9),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: ativo ? cores.primaria : cores.borda, width: ativo ? 1.5 : 1),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (icone != null) ...[Icon(icone, size: 16, color: ativo ? cores.primaria : cores.textoMudo), const SizedBox(width: 6)],
+                  Text(
+                    rotulo,
+                    style: TextStyle(
+                      fontWeight: ativo ? FontWeight.w700 : FontWeight.w500,
+                      color: habilitado ? cores.texto : cores.textoMudo,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+    return Row(
+      children: [
+        chip('Hoje', data == hoje, () => onMudar(hoje)),
+        const SizedBox(width: 8),
+        chip('Ontem', data == ontem, () => onMudar(ontem)),
+        const SizedBox(width: 8),
+        chip(outra ? dataCurta(data) : 'Outra', outra, onOutra, icone: Icons.event_rounded),
+      ],
+    );
+  }
+}
+
+class _SeletorParcelas extends StatefulWidget {
   const _SeletorParcelas({
     required this.parcelas,
     required this.maximo,
@@ -536,41 +758,91 @@ class _SeletorParcelas extends StatelessWidget {
   final ValueChanged<int> onMudar;
 
   @override
+  State<_SeletorParcelas> createState() => _SeletorParcelasState();
+}
+
+class _SeletorParcelasState extends State<_SeletorParcelas> {
+  Timer? _repetir;
+
+  void _passo(int delta) {
+    final novo = (widget.parcelas + delta).clamp(1, widget.maximo);
+    if (novo != widget.parcelas) {
+      HapticFeedback.selectionClick();
+      widget.onMudar(novo);
+    }
+  }
+
+  /// Segurar o botao acelera (como no site com a seta do teclado).
+  void _segurar(int delta) {
+    _repetir?.cancel();
+    _repetir = Timer.periodic(const Duration(milliseconds: 90), (_) => _passo(delta));
+  }
+
+  void _soltar() => _repetir?.cancel();
+
+  @override
+  void dispose() {
+    _repetir?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final tema = Theme.of(context);
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Parcelas', style: tema.textTheme.titleSmall),
-              Text(
-                parcelas == 1
-                    ? 'À vista'
-                    : valorParcela == null
-                        ? '${parcelas}x'
-                        : '${parcelas}x de ${moeda(valorParcela!)}',
-                style: tema.textTheme.bodySmall?.copyWith(color: tema.colorScheme.onSurfaceVariant),
-              ),
-            ],
+    final cores = context.cores;
+    final p = widget.parcelas;
+
+    Widget botao(IconData icone, int delta, bool ativo) => GestureDetector(
+          onTap: ativo ? () => _passo(delta) : null,
+          onLongPressStart: ativo ? (_) => _segurar(delta) : null,
+          onLongPressEnd: (_) => _soltar(),
+          child: Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: ativo ? cores.primaria.withValues(alpha: 0.16) : cores.mudo.withValues(alpha: 0.5),
+            ),
+            child: Icon(icone, color: ativo ? cores.primaria : cores.textoMudo),
           ),
-        ),
-        IconButton.outlined(
-          tooltip: 'Menos parcelas',
-          onPressed: parcelas > 1 ? () => onMudar(parcelas - 1) : null,
-          icon: const Icon(Icons.remove),
-        ),
-        SizedBox(
-          width: 48,
-          child: Text('${parcelas}x', textAlign: TextAlign.center, style: tema.textTheme.titleMedium),
-        ),
-        IconButton.outlined(
-          tooltip: 'Mais parcelas',
-          onPressed: parcelas < maximo ? () => onMudar(parcelas + 1) : null,
-          icon: const Icon(Icons.add),
-        ),
-      ],
+        );
+
+    return Painel(
+      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Parcelas', style: TextStyle(fontWeight: FontWeight.w600)),
+                Text(
+                  p == 1
+                      ? 'À vista'
+                      : widget.valorParcela == null
+                          ? '${p}x'
+                          : '${p}x de ${moeda(widget.valorParcela!)}',
+                  style: TextStyle(fontSize: 12.5, color: cores.textoMudo),
+                ),
+              ],
+            ),
+          ),
+          botao(Icons.remove_rounded, -1, p > 1),
+          SizedBox(
+            width: 54,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 150),
+              transitionBuilder: (f, a) => ScaleTransition(scale: a, child: f),
+              child: Text(
+                '${p}x',
+                key: ValueKey(p),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+          botao(Icons.add_rounded, 1, p < widget.maximo),
+        ],
+      ),
     );
   }
 }

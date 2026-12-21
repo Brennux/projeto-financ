@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
@@ -7,29 +5,44 @@ import '../api/models.dart';
 import '../auth/auth_controller.dart';
 import '../ui/categoria_visual.dart';
 import '../ui/formatos.dart';
+import '../ui/preferencias.dart';
 import '../ui/tema.dart';
+import '../widgets/cartao_credito.dart';
 import '../widgets/comuns.dart';
+import '../widgets/visual.dart';
+
+/// Atalhos da tela inicial -- quem abre o formulario e a casca (InicioTela).
+enum Atalho { despesa, receita, cartao, buscar }
 
 class PainelTela extends StatefulWidget {
   const PainelTela({
     super.key,
     required this.mes,
     required this.versao,
+    required this.onMudarMes,
     required this.onAbrirTransacao,
+    required this.onAtalho,
     required this.onVerTodas,
+    required this.onVerCartoes,
+    required this.onAbrirCartao,
   });
 
   final DateTime mes;
   final int versao;
+  final ValueChanged<DateTime> onMudarMes;
   final ValueChanged<Transacao> onAbrirTransacao;
+  final ValueChanged<Atalho> onAtalho;
   final VoidCallback onVerTodas;
+  final VoidCallback onVerCartoes;
+  final ValueChanged<String> onAbrirCartao;
 
   @override
   State<PainelTela> createState() => _PainelTelaState();
 }
 
 class _PainelTelaState extends State<PainelTela> {
-  Painel? _painel;
+  DadosPainel? _painel;
+  List<ResumoCartao> _cartoes = [];
   Map<String, Categoria> _categorias = {};
   String? _erro;
   bool _carregando = true;
@@ -46,14 +59,7 @@ class _PainelTelaState extends State<PainelTela> {
   @override
   void didUpdateWidget(PainelTela anterior) {
     super.didUpdateWidget(anterior);
-    if (anterior.mes != widget.mes) {
-      // Outro mes: nao deixa os numeros do mes anterior na tela enquanto carrega.
-      _carregando = true;
-      _erro = null;
-      _carregar();
-    } else if (anterior.versao != widget.versao) {
-      _carregar();
-    }
+    if (anterior.mes != widget.mes || anterior.versao != widget.versao) _carregar();
   }
 
   Future<void> _carregar() async {
@@ -66,6 +72,7 @@ class _PainelTelaState extends State<PainelTela> {
       setState(() {
         _categorias = {for (final c in categorias) c.nome: c};
         _painel = painel;
+        _cartoes = painel.cartoes.where((c) => c.ativo).toList();
         _erro = null;
         _carregando = false;
       });
@@ -78,132 +85,314 @@ class _PainelTelaState extends State<PainelTela> {
     }
   }
 
-  void _tentarDeNovo() {
-    setState(() {
-      _carregando = true;
-      _erro = null;
-    });
-    _carregar();
-  }
-
   @override
   Widget build(BuildContext context) {
-    if (_carregando) return const Center(child: CircularProgressIndicator());
-
+    final auth = AppScope.auth(context);
     final painel = _painel;
+    final topo = MediaQuery.of(context).padding.top;
+
     return RefreshIndicator(
+      edgeOffset: topo,
       onRefresh: () async {
         await AppScope.api(context).categorias(recarregar: true).catchError((_) => <Categoria>[]);
         await _carregar();
       },
-      child: _erro != null || painel == null
-          ? MensagemErro(mensagem: _erro ?? 'Não foi possível carregar.', onTentarDeNovo: _tentarDeNovo)
-          : _conteudo(context, painel),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+        padding: EdgeInsets.fromLTRB(20, topo + 12, 20, 130),
+        children: [
+          _Cabecalho(
+            nome: auth.usuario?.nome ?? painel?.nomeUsuario ?? '',
+            onBuscar: () => widget.onAtalho(Atalho.buscar),
+          ),
+          const SizedBox(height: 28),
+          if (_erro != null && painel == null)
+            MensagemErro(
+              mensagem: _erro!,
+              onTentarDeNovo: () {
+                setState(() => _carregando = true);
+                _carregar();
+              },
+            )
+          else if (_carregando && painel == null)
+            const _CarregandoPainel()
+          else if (painel != null) ...[
+            Entrada(child: _Saldo(painel: painel, mes: widget.mes, onMudarMes: widget.onMudarMes)),
+            const SizedBox(height: 28),
+            Entrada(
+              indice: 1,
+              child: Row(
+                children: [
+                  for (final (icone, rotulo, atalho) in [
+                    (Icons.north_east_rounded, 'Despesa', Atalho.despesa),
+                    (Icons.south_west_rounded, 'Receita', Atalho.receita),
+                    (Icons.credit_card_rounded, 'No cartão', Atalho.cartao),
+                  ])
+                    Expanded(
+                      child: Center(
+                        child: BotaoRedondo(
+                          icone: icone,
+                          rotulo: rotulo,
+                          destaque: atalho == Atalho.despesa,
+                          onTap: () => widget.onAtalho(atalho),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (_cartoes.isNotEmpty) ...[
+              const SizedBox(height: _entreSecoes),
+              Entrada(
+                indice: 2,
+                child: TituloSecao('Seus cartões', acao: 'Ver todos', onAcao: widget.onVerCartoes),
+              ),
+              Entrada(
+                indice: 2,
+                child: Carteira(
+                  espacamento: 40,
+                  onAbrir: widget.onAbrirCartao,
+                  itens: [for (final c in _cartoes) itemCarteira(context, c)],
+                ),
+              ),
+            ],
+            if (painel.despesasPorCategoria.isNotEmpty) ...[
+              const SizedBox(height: _entreSecoes),
+              Entrada(indice: 3, child: const TituloSecao('Para onde foi o dinheiro')),
+              Entrada(
+                indice: 3,
+                child: _CategoriasEmDestaque(itens: painel.despesasPorCategoria, categorias: _categorias),
+              ),
+            ],
+            const SizedBox(height: _entreSecoes),
+            Entrada(
+              indice: 4,
+              child: TituloSecao('Atividade recente', acao: 'Ver tudo', onAcao: widget.onVerTodas),
+            ),
+            Entrada(
+              indice: 4,
+              child: painel.recentes.isEmpty
+                  ? Painel(
+                      child: EstadoVazioCompacto(
+                        icone: Icons.receipt_long_rounded,
+                        mensagem: 'Nada lançado neste mês ainda.',
+                      ),
+                    )
+                  : Painel(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Column(
+                        children: [
+                          for (final t in painel.recentes)
+                            TransacaoTile(
+                              transacao: t,
+                              categoria: _categorias[t.categoria],
+                              onTap: () => widget.onAbrirTransacao(t),
+                            ),
+                        ],
+                      ),
+                    ),
+            ),
+          ],
+        ],
+      ),
     );
   }
+}
 
-  Widget _conteudo(BuildContext context, Painel painel) {
-    final tema = Theme.of(context);
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+/// Item da carteira (frente: fatura atual; verso: limite e datas).
+ItemCarteira itemCarteira(BuildContext context, ResumoCartao c) {
+  final usado = c.limite == null || c.limite == 0 ? null : (c.limiteUsado / c.limite!).clamp(0.0, 1.0);
+  final fatura = c.fatura;
+  return ItemCarteira(
+    id: c.id,
+    frente: CartaoCredito(
+      nome: c.nome,
+      cor: c.cor,
+      arquivado: !c.ativo,
+      rotuloDestaque: 'Fatura de ${mesCurto(fatura.mes).toLowerCase()}',
+      destaque: ValorMonetario(
+        valor: fatura.total,
+        estilo: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700, letterSpacing: -0.8, color: Colors.white),
+      ),
+      rodape: prazoDaFatura(fatura),
+      selo: SeloFatura(status: fatura.status),
+    ),
+    verso: VersoCartao(
+      cor: c.cor,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(c.nome, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+              ),
+              Icon(Icons.touch_app_rounded, size: 18, color: Colors.white.withValues(alpha: 0.7)),
+            ],
+          ),
+          const Spacer(),
+          if (c.limite != null) ...[
+            Text('LIMITE DISPONÍVEL',
+                style: TextStyle(fontSize: 10, letterSpacing: 1.5, color: Colors.white.withValues(alpha: 0.75))),
+            ValorMonetario(
+              valor: c.limiteDisponivel ?? 0,
+              estilo: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: Colors.white),
+            ),
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(99),
+              child: LinearProgressIndicator(
+                value: usado,
+                minHeight: 6,
+                color: Colors.white,
+                backgroundColor: Colors.white.withValues(alpha: 0.22),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '${valorVisivel(context, c.limiteUsado)} usados de ${valorVisivel(context, c.limite!)}',
+              style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.85)),
+            ),
+          ] else
+            Text('Sem limite cadastrado', style: TextStyle(color: Colors.white.withValues(alpha: 0.85))),
+          const Spacer(),
+          Row(
+            children: [
+              _DadoVerso(rotulo: 'Fecha', valor: 'dia ${dia2(c.diaFechamento)}'),
+              const SizedBox(width: 22),
+              _DadoVerso(rotulo: 'Vence', valor: 'dia ${dia2(c.diaVencimento)}'),
+              const Spacer(),
+              if (c.comprometido > 0)
+                _DadoVerso(rotulo: 'Próximas', valor: valorVisivel(context, c.comprometido))
+              else
+                _DadoVerso(rotulo: 'Fatura', valor: mesCurto(fatura.mes, comAno: true)),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _DadoVerso extends StatelessWidget {
+  const _DadoVerso({required this.rotulo, required this.valor});
+
+  final String rotulo;
+  final String valor;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(rotulo.toUpperCase(),
+              style: TextStyle(fontSize: 9.5, letterSpacing: 1.3, color: Colors.white.withValues(alpha: 0.7))),
+          const SizedBox(height: 2),
+          Text(valor, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+        ],
+      );
+}
+
+class _Cabecalho extends StatelessWidget {
+  const _Cabecalho({required this.nome, required this.onBuscar});
+
+  final String nome;
+  final VoidCallback onBuscar;
+
+  @override
+  Widget build(BuildContext context) {
+    final cores = context.cores;
+    final prefs = PreferenciasScope.de(context);
+    return Row(
       children: [
-        if (painel.nomeUsuario.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Text('Olá, ${primeiroNome(painel.nomeUsuario)}', style: tema.textTheme.headlineSmall),
+        Avatar(nome: nome),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(saudacao(), style: TextStyle(fontSize: 13, color: cores.textoMudo)),
+              Text(
+                primeiroNome(nome),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: -0.3),
+              ),
+            ],
           ),
-        _CartaoSaldo(resumo: painel.resumo, saldoAnterior: painel.saldoAnterior),
-        _Secao(
-          titulo: 'Gastos por categoria',
-          child: painel.despesasPorCategoria.isEmpty
-              ? const _TextoVazio('Nenhuma despesa neste mês.')
-              : _GastosPorCategoria(itens: painel.despesasPorCategoria, categorias: _categorias),
         ),
-        if (painel.orcamentos.isNotEmpty)
-          _Secao(
-            titulo: 'Orçamentos',
-            child: Column(children: [for (final o in painel.orcamentos) _LinhaOrcamento(orcamento: o)]),
+        BotaoIcone(
+          icone: prefs.esconderValores ? Icons.visibility_off_rounded : Icons.visibility_rounded,
+          dica: prefs.esconderValores ? 'Mostrar valores' : 'Esconder valores',
+          onTap: prefs.alternarValores,
+        ),
+        const SizedBox(width: 8),
+        BotaoIcone(icone: Icons.search_rounded, dica: 'Buscar', onTap: onBuscar),
+      ],
+    );
+  }
+}
+
+/// Espaço vertical padrão entre as seções da tela inicial.
+const double _entreSecoes = 32;
+
+class _Saldo extends StatelessWidget {
+  const _Saldo({required this.painel, required this.mes, required this.onMudarMes});
+
+  final DadosPainel painel;
+  final DateTime mes;
+  final ValueChanged<DateTime> onMudarMes;
+
+  @override
+  Widget build(BuildContext context) {
+    final cores = context.cores;
+    final resumo = painel.resumo;
+    final variacao = resumo.saldo - painel.saldoAnterior;
+    final subiu = variacao >= 0;
+    final percentual = painel.saldoAnterior != 0 ? variacao / painel.saldoAnterior.abs() : null;
+    final esconder = PreferenciasScope.de(context).esconderValores;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Sobrescrito('Saldo de ${mesPorExtensoCurto(mes)}')),
+            MesCompacto(mes: mes, onMudar: onMudarMes),
+          ],
+        ),
+        const SizedBox(height: 2),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: ValorMonetario(
+            valor: resumo.saldo,
+            cor: resumo.saldo < 0 ? cores.perigo : null,
+            estilo: const TextStyle(fontSize: 46, fontWeight: FontWeight.w700, letterSpacing: -1.8, height: 1.1),
           ),
-        if (painel.tendencia.isNotEmpty)
-          _Secao(titulo: 'Últimos meses', child: _GraficoTendencia(pontos: painel.tendencia)),
-        _Secao(
-          titulo: 'Lançamentos do mês',
-          acao: TextButton(onPressed: widget.onVerTodas, child: const Text('Ver todos')),
-          child: painel.recentes.isEmpty
-              ? const _TextoVazio('Nada lançado neste mês ainda.')
-              : Column(
-                  children: [
-                    for (final t in painel.recentes)
-                      TransacaoTile(
-                        transacao: t,
-                        categoria: _categorias[t.categoria],
-                        onTap: () => widget.onAbrirTransacao(t),
-                      ),
-                  ],
-                ),
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            _Fluxo(rotulo: 'Entrou', valor: resumo.receitas, icone: Icons.south_west_rounded, cor: cores.receita),
+            const SizedBox(width: 22),
+            _Fluxo(rotulo: 'Saiu', valor: resumo.despesas, icone: Icons.north_east_rounded, cor: cores.despesa),
+            const Spacer(),
+            if (percentual != null && !esconder)
+              Selo(
+                texto: '${subiu ? '+' : '−'}${(percentual.abs() * 100).toStringAsFixed(1).replaceAll('.', ',')}%',
+                cor: subiu ? cores.receita : cores.perigo,
+                icone: subiu ? Icons.trending_up_rounded : Icons.trending_down_rounded,
+              ),
+          ],
         ),
       ],
     );
   }
 }
 
-class _CartaoSaldo extends StatelessWidget {
-  const _CartaoSaldo({required this.resumo, required this.saldoAnterior});
-
-  final Resumo resumo;
-  final double saldoAnterior;
-
-  @override
-  Widget build(BuildContext context) {
-    final tema = Theme.of(context);
-    final cores = tema.colorScheme;
-    final diferenca = resumo.saldo - saldoAnterior;
-
-    return Card(
-      elevation: 0,
-      color: cores.primaryContainer,
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Saldo do mês', style: tema.textTheme.labelLarge?.copyWith(color: cores.onPrimaryContainer)),
-            const SizedBox(height: 4),
-            Text(
-              moeda(resumo.saldo),
-              style: tema.textTheme.headlineMedium?.copyWith(
-                color: cores.onPrimaryContainer,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            if (diferenca.abs() >= 0.01)
-              Text(
-                '${moeda(diferenca.abs())} ${diferenca > 0 ? 'acima' : 'abaixo'} do mês anterior',
-                style: tema.textTheme.bodySmall?.copyWith(color: cores.onPrimaryContainer.withValues(alpha: 0.8)),
-              ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: _Indicador(rotulo: 'Receitas', valor: resumo.receitas, icone: Icons.south_west, cor: corReceita),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _Indicador(rotulo: 'Despesas', valor: resumo.despesas, icone: Icons.north_east, cor: corDespesa),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Indicador extends StatelessWidget {
-  const _Indicador({required this.rotulo, required this.valor, required this.icone, required this.cor});
+/// "↙ Entrou / R$ 9.750,00" sem caixa, em linha com o outro.
+class _Fluxo extends StatelessWidget {
+  const _Fluxo({required this.rotulo, required this.valor, required this.icone, required this.cor});
 
   final String rotulo;
   final double valor;
@@ -212,264 +401,118 @@ class _Indicador extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tema = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: tema.colorScheme.surface.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 16,
-            backgroundColor: cor.withValues(alpha: 0.15),
-            child: Icon(icone, size: 16, color: cor),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(rotulo, style: tema.textTheme.labelSmall),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(moeda(valor), style: tema.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icone, size: 14, color: cor),
+            const SizedBox(width: 4),
+            Text(rotulo, style: TextStyle(fontSize: 12, color: context.cores.textoMudo)),
+          ],
+        ),
+        const SizedBox(height: 2),
+        ValorMonetario(
+          valor: valor,
+          estilo: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, letterSpacing: -0.3),
+        ),
+      ],
     );
   }
 }
 
-class _Secao extends StatelessWidget {
-  const _Secao({required this.titulo, required this.child, this.acao});
-
-  final String titulo;
-  final Widget child;
-  final Widget? acao;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(child: Text(titulo, style: Theme.of(context).textTheme.titleMedium)),
-              if (acao != null) acao!,
-            ],
-          ),
-          const SizedBox(height: 8),
-          child,
-        ],
-      ),
-    );
-  }
-}
-
-class _TextoVazio extends StatelessWidget {
-  const _TextoVazio(this.texto);
-
-  final String texto;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Text(texto, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-    );
-  }
-}
-
-class _GastosPorCategoria extends StatelessWidget {
-  const _GastosPorCategoria({required this.itens, required this.categorias});
-
-  static const _maximo = 6;
+/// Barra empilhada com a fatia de cada categoria + as maiores em linha.
+class _CategoriasEmDestaque extends StatelessWidget {
+  const _CategoriasEmDestaque({required this.itens, required this.categorias});
 
   final List<CategoriaTotal> itens;
   final Map<String, Categoria> categorias;
 
   @override
   Widget build(BuildContext context) {
-    final tema = Theme.of(context);
-    final maior = itens.first.total;
-    final total = itens.fold<double>(0, (soma, i) => soma + i.total);
+    final cores = context.cores;
+    final brilho = Theme.of(context).brightness;
+    final total = itens.fold<double>(0, (s, i) => s + i.total);
+    final principais = itens.take(4).toList();
 
-    return Column(
-      children: [
-        for (final item in itens.take(_maximo))
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Builder(builder: (context) {
-              final categoria = categorias[item.categoria];
-              final cor = corDaChave(categoria?.cor, tema.brightness);
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(iconeDaChave(categoria?.icone), size: 18, color: cor),
-                      const SizedBox(width: 8),
-                      Expanded(child: Text(item.categoria, overflow: TextOverflow.ellipsis)),
-                      Text(
-                        '${(item.total / total * 100).round()}%',
-                        style: tema.textTheme.bodySmall?.copyWith(color: tema.colorScheme.onSurfaceVariant),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(moeda(item.total), style: const TextStyle(fontWeight: FontWeight.w600)),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  LinearProgressIndicator(
-                    value: maior > 0 ? item.total / maior : 0,
-                    minHeight: 6,
-                    borderRadius: BorderRadius.circular(3),
-                    color: cor,
-                    backgroundColor: cor.withValues(alpha: 0.12),
-                  ),
-                ],
-              );
-            }),
-          ),
-        if (itens.length > _maximo)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              '+ ${itens.length - _maximo} categorias',
-              style: tema.textTheme.bodySmall?.copyWith(color: tema.colorScheme.onSurfaceVariant),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _LinhaOrcamento extends StatelessWidget {
-  const _LinhaOrcamento({required this.orcamento});
-
-  final Orcamento orcamento;
-
-  @override
-  Widget build(BuildContext context) {
-    final tema = Theme.of(context);
-    final cor = switch (orcamento.status) {
-      StatusOrcamento.critical => corDespesa,
-      StatusOrcamento.warning => const Color(0xFFEDA100),
-      StatusOrcamento.good => tema.colorScheme.primary,
-    };
-    final restante = orcamento.limite - orcamento.gasto;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+    return Painel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(child: Text(orcamento.categoria, overflow: TextOverflow.ellipsis)),
-              Text('${moeda(orcamento.gasto)} de ${moeda(orcamento.limite)}', style: tema.textTheme.bodySmall),
-            ],
-          ),
-          const SizedBox(height: 6),
-          LinearProgressIndicator(
-            value: orcamento.percentual.clamp(0, 1).toDouble(),
-            minHeight: 6,
-            borderRadius: BorderRadius.circular(3),
-            color: cor,
-            backgroundColor: cor.withValues(alpha: 0.12),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            restante >= 0 ? 'Restam ${moeda(restante)}' : 'Passou ${moeda(-restante)} do limite',
-            style: tema.textTheme.bodySmall?.copyWith(
-              color: restante >= 0 ? tema.colorScheme.onSurfaceVariant : corDespesa,
+          TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: 1),
+            duration: const Duration(milliseconds: 1200),
+            curve: curvaSuave,
+            builder: (context, t, _) => ClipRRect(
+              borderRadius: BorderRadius.circular(99),
+              child: SizedBox(
+                height: 12,
+                child: Row(
+                  children: [
+                    for (final item in itens)
+                      Expanded(
+                        flex: ((item.total / total) * 1000 * t).round().clamp(1, 1000),
+                        child: Container(
+                          margin: const EdgeInsets.only(right: 2),
+                          color: corDaChave(categorias[item.categoria]?.cor, brilho),
+                        ),
+                      ),
+                    if (t < 1) Expanded(flex: ((1 - t) * 1000).round().clamp(1, 1000), child: const SizedBox()),
+                  ],
+                ),
+              ),
             ),
           ),
+          const SizedBox(height: 16),
+          for (final item in principais)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                children: [
+                  IconeCategoria(
+                    icone: iconeDaChave(categorias[item.categoria]?.icone),
+                    cor: corDaChave(categorias[item.categoria]?.cor, brilho),
+                    tamanho: 36,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(item.categoria,
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w500)),
+                  ),
+                  Text('${(item.total / total * 100).round()}%', style: TextStyle(color: cores.textoMudo, fontSize: 12.5)),
+                  const SizedBox(width: 12),
+                  Text(valorVisivel(context, item.total), style: const TextStyle(fontWeight: FontWeight.w600)),
+                ],
+              ),
+            ),
         ],
       ),
     );
   }
 }
 
-/// Barras de receitas x despesas dos ultimos meses (sem biblioteca de grafico).
-class _GraficoTendencia extends StatelessWidget {
-  const _GraficoTendencia({required this.pontos});
-
-  static const _alturaMaxima = 110.0;
-
-  final List<PontoTendencia> pontos;
+class _CarregandoPainel extends StatelessWidget {
+  const _CarregandoPainel();
 
   @override
   Widget build(BuildContext context) {
-    final tema = Theme.of(context);
-    final maior = pontos.fold<double>(0, (m, p) => math.max(m, math.max(p.receitas, p.despesas)));
-
-    Widget barra(double valor, Color cor) => Container(
-          width: 10,
-          height: maior > 0 ? math.max(2, valor / maior * _alturaMaxima) : 2,
-          decoration: BoxDecoration(
-            color: cor,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(3)),
-          ),
-        );
-
-    return Column(
+    return const Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            for (final p in pontos)
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [barra(p.receitas, corReceita), const SizedBox(width: 3), barra(p.despesas, corDespesa)],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(p.mes, style: tema.textTheme.labelSmall),
-                  ],
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            _Legenda(cor: corReceita, texto: 'Receitas'),
-            const SizedBox(width: 16),
-            _Legenda(cor: corDespesa, texto: 'Despesas'),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class _Legenda extends StatelessWidget {
-  const _Legenda({required this.cor, required this.texto});
-
-  final Color cor;
-  final String texto;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(width: 10, height: 10, decoration: BoxDecoration(color: cor, borderRadius: BorderRadius.circular(2))),
-        const SizedBox(width: 6),
-        Text(texto, style: Theme.of(context).textTheme.labelSmall),
+        Esqueleto(largura: 120, altura: 12),
+        SizedBox(height: 12),
+        Esqueleto(largura: 240, altura: 44, raio: 14),
+        SizedBox(height: 14),
+        Esqueleto(largura: 180, altura: 20),
+        SizedBox(height: 22),
+        Row(children: [
+          Expanded(child: Esqueleto(altura: 62, raio: 20)),
+          SizedBox(width: 10),
+          Expanded(child: Esqueleto(altura: 62, raio: 20)),
+        ]),
+        SizedBox(height: 28),
+        Esqueleto(altura: 200, raio: 22),
       ],
     );
   }

@@ -7,6 +7,11 @@ const nextConfig: NextConfig = {
     // chamam router.refresh(), que limpa esse cache.
     staleTimes: { dynamic: 30 },
   },
+  // PWA (o app Flutter compilado pra web) mora em public/app -- gerado por
+  // `npm run pwa:build`. /app abre o index.html dele.
+  async rewrites() {
+    return [{ source: "/app", destination: "/app/index.html" }];
+  },
   async headers() {
     return [
       {

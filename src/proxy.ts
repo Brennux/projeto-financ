@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { decrypt } from "@/lib/auth/session";
 
-const PUBLIC_PREFIXES = ["/login", "/signup", "/invite"];
+// /app e o PWA (Flutter web): tem login proprio, por token, sem o cookie do site.
+const PUBLIC_PREFIXES = ["/login", "/signup", "/invite", "/app"];
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;

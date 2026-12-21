@@ -11,7 +11,8 @@
     "lint": "eslint",
     "test": "vitest run",
     "whatsapp": "tsx watch --env-file=.env src/worker/whatsapp-worker.ts",
-    "parse:test": "tsx --env-file=.env scripts/parse-and-save.ts"
+    "parse:test": "tsx --env-file=.env scripts/parse-and-save.ts",
+    "pwa:build": "node scripts/pwa-build.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",

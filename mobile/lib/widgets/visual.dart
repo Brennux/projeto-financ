@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -28,8 +29,15 @@ class FundoAmbiente extends StatefulWidget {
 }
 
 class _FundoAmbienteState extends State<FundoAmbiente> with SingleTickerProviderStateMixin {
-  late final AnimationController _deriva = AnimationController(vsync: this, duration: const Duration(seconds: 18))
-    ..repeat(reverse: true);
+  // No PWA (navegador) a aurora fica parada: redesenhar a tela inteira a 60 quadros
+  // por segundo, com o vidro da barra desfocando por cima, deixa o Safari do iPhone lento.
+  late final AnimationController _deriva = AnimationController(vsync: this, duration: const Duration(seconds: 18), value: 0.5);
+
+  @override
+  void initState() {
+    super.initState();
+    if (!kIsWeb) _deriva.repeat(reverse: true);
+  }
 
   @override
   void dispose() {
@@ -164,21 +172,26 @@ class Vidro extends StatelessWidget {
   Widget build(BuildContext context) {
     final cores = context.cores;
     final forma = BorderRadius.circular(raio);
+    Widget vidro(double alfa) => DecoratedBox(
+          decoration: BoxDecoration(
+            color: cores.popover.withValues(alpha: alfa),
+            borderRadius: forma,
+            border: Border.all(color: cores.escuro ? Colors.white.withValues(alpha: 0.09) : cores.borda),
+          ),
+          child: Padding(padding: padding, child: child),
+        );
     return DecoratedBox(
       decoration: BoxDecoration(borderRadius: forma, boxShadow: cores.sombraCard),
       child: ClipRRect(
         borderRadius: forma,
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: cores.popover.withValues(alpha: opacidade ?? (cores.escuro ? 0.62 : 0.78)),
-              borderRadius: forma,
-              border: Border.all(color: cores.escuro ? Colors.white.withValues(alpha: 0.09) : cores.borda),
-            ),
-            child: Padding(padding: padding, child: child),
-          ),
-        ),
+        // No navegador o desfoque refaz tudo o que passa por baixo a cada quadro (caro no
+        // Safari do iPhone): la o vidro vira um fundo quase solido, sem blur.
+        child: kIsWeb
+            ? vidro(opacidade ?? (cores.escuro ? 0.9 : 0.94))
+            : BackdropFilter(
+                filter: ui.ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                child: vidro(opacidade ?? (cores.escuro ? 0.62 : 0.78)),
+              ),
       ),
     );
   }

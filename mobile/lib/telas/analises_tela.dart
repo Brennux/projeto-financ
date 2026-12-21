@@ -437,17 +437,30 @@ class _TendenciaState extends State<_Tendencia> {
             child: Row(
               key: ValueKey(sel),
               children: [
-                Text('+${valorVisivel(context, p.receitas)}',
-                    style: TextStyle(color: cores.receita, fontWeight: FontWeight.w700, fontSize: 16)),
-                const SizedBox(width: 14),
-                Text('−${valorVisivel(context, p.despesas)}',
-                    style: TextStyle(color: cores.despesa, fontWeight: FontWeight.w700, fontSize: 16)),
-                const Spacer(),
-                if (!esconder)
+                // Valores grandes nao cabem lado a lado em telas estreitas (iPhone):
+                // encolhem juntos em vez de empurrar o saldo pra fora.
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Row(
+                      children: [
+                        Text('+${valorVisivel(context, p.receitas)}',
+                            style: TextStyle(color: cores.receita, fontWeight: FontWeight.w700, fontSize: 16)),
+                        const SizedBox(width: 14),
+                        Text('−${valorVisivel(context, p.despesas)}',
+                            style: TextStyle(color: cores.despesa, fontWeight: FontWeight.w700, fontSize: 16)),
+                      ],
+                    ),
+                  ),
+                ),
+                if (!esconder) ...[
+                  const SizedBox(width: 12),
                   Text(
                     'saldo ${moedaCompacta(p.receitas - p.despesas)}',
                     style: TextStyle(color: cores.textoMudo, fontSize: 12.5),
                   ),
+                ],
               ],
             ),
           ),

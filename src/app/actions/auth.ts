@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import prisma from "@/lib/prisma";
-import { Prisma } from "@/generated/prisma";
+import { ehViolacaoDeUnicidade } from "@/lib/prisma-erros";
 import { createSession, deleteSession } from "@/lib/auth/session";
 import { hashPassword } from "@/lib/auth/password";
 import { autenticar } from "@/lib/auth/login";
@@ -69,7 +69,7 @@ export async function signup(_state: AuthFormState | undefined, formData: FormDa
     if (err instanceof Error && err.message === "CONVITE_INVALIDO") {
       return { error: "Convite invalido, expirado ou ja utilizado." };
     }
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+    if (ehViolacaoDeUnicidade(err)) {
       return { fieldErrors: { email: ["Ja existe uma conta com esse email."] } };
     }
     throw err;

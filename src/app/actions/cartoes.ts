@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { Prisma } from "@/generated/prisma";
+import { ehViolacaoDeUnicidade } from "@/lib/prisma-erros";
 import prisma from "@/lib/prisma";
 import { verifySession } from "@/lib/auth/dal";
 import { lerMesDaFatura } from "@/lib/cartoes/fatura";
@@ -26,7 +26,7 @@ export async function salvarCartao(id: string | null, input: CartaoInput): Promi
       await prisma.creditCard.create({ data: { ...parsed.data, householdId: session.householdId } });
     }
   } catch (err) {
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+    if (ehViolacaoDeUnicidade(err)) {
       return { ok: false, erro: "Já existe um cartão com esse nome." };
     }
     throw err;

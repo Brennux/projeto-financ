@@ -1,6 +1,7 @@
 import { randomInt } from "node:crypto";
 import prisma from "@/lib/prisma";
-import { Prisma } from "@/generated/prisma";
+import type { Prisma } from "@/generated/prisma";
+import { ehViolacaoDeUnicidade } from "@/lib/prisma-erros";
 import { formatBrazilianPhoneForDisplay, type IncomingIdentity } from "./phone";
 import { logger } from "./logger";
 
@@ -61,7 +62,7 @@ export async function generateLinkCode(userId: string): Promise<{ code: string; 
       });
       return { code, expiraEm };
     } catch (err) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") continue; // codigo colidiu com o de outra pessoa
+      if (ehViolacaoDeUnicidade(err)) continue; // codigo colidiu com o de outra pessoa
       throw err;
     }
   }
@@ -125,7 +126,7 @@ export async function claimLinkCode(text: string, identity: IncomingIdentity): P
     if (err instanceof Error && err.message === "CODIGO_INVALIDO") return { status: "expired_or_invalid" };
     // So sobra a corrida: outra conta vinculou o mesmo numero entre o
     // desvinculo e a gravacao acima.
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+    if (ehViolacaoDeUnicidade(err)) {
       logger.error({ identity, userId: pending.userId }, "Numero de WhatsApp ja vinculado a outro usuario.");
       return { status: "already_linked_elsewhere" };
     }

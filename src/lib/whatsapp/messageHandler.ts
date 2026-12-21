@@ -1,6 +1,6 @@
 import type { WASocket, BaileysEventMap } from "baileys";
 import { isJidGroup } from "baileys";
-import { Prisma } from "@/generated/prisma";
+import { ehViolacaoDeUnicidade } from "@/lib/prisma-erros";
 import { parseMessage } from "@/lib/parser";
 import { normalize } from "@/lib/parser/normalize";
 import { parsedTransactionSchema } from "@/lib/validation/transaction";
@@ -159,7 +159,7 @@ export async function handleMessagesUpsert(sock: WASocket, upsert: BaileysEventM
         remetente: remoteJid,
       });
     } catch (err) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      if (ehViolacaoDeUnicidade(err)) {
         // Mensagem ja processada antes (reenvio do Baileys ao reconectar) --
         // ignora silenciosamente, sem responder de novo.
         logger.info({ whatsappMessageId: msg.key.id }, "Mensagem duplicada, ignorada.");

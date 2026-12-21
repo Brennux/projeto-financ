@@ -4,7 +4,7 @@ import { addDays } from "date-fns";
 import prisma from "@/lib/prisma";
 import { verifySession } from "@/lib/auth/dal";
 
-export async function createInvite(): Promise<{ token: string }> {
+export async function createInvite(): Promise<{ token: string; expiraEm: string }> {
   const session = await verifySession();
 
   const invite = await prisma.householdInvite.create({
@@ -15,5 +15,5 @@ export async function createInvite(): Promise<{ token: string }> {
     },
   });
 
-  return { token: invite.token };
+  return { token: invite.token, expiraEm: invite.expiraEm.toISOString() };
 }

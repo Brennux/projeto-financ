@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { CreditCard, Plus } from "lucide-react";
+import { CreditCard, Plus, Smartphone } from "lucide-react";
 import { verifySession } from "@/lib/auth/dal";
 import { getResumoDosCartoes } from "@/lib/cartoes/server";
 import { formatCurrencyBRL, formatDatePtBr } from "@/lib/format";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { PageContainer } from "@/components/shared/PageContainer";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -33,7 +33,15 @@ export default async function CardsPage() {
         description="Faturas, limite e parcelas de cada cartão. As compras contam no mês da fatura."
         backHref="/"
         backLabel="← Voltar ao dashboard"
-        actions={novoCartao}
+        actions={
+          <>
+            <Link href="/settings/apple-pay" className={buttonVariants({ variant: "outline" })}>
+              <Smartphone className="size-4" />
+              Apple Pay
+            </Link>
+            {novoCartao}
+          </>
+        }
       />
 
       {cartoes.length === 0 ? (

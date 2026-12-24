@@ -48,6 +48,7 @@ const ROTULO_ORIGEM: Record<string, string> = {
   whatsapp: "WhatsApp",
   manual: "Manual",
   recorrente: "Recorrente",
+  "apple-pay": "Apple Pay",
 };
 
 function rotuloOrigem(origem: string): string {

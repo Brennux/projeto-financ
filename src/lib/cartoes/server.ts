@@ -71,14 +71,16 @@ export interface NovaCompra {
   cartao: CartaoInfo | null;
   origem: string;
   whatsappMessageId?: string;
+  /** Compra capturada do Apple Pay (ver src/lib/captura). */
+  capturaId?: string;
   mensagemOriginal?: string;
   remetente?: string;
 }
 
 /**
  * Registra um lancamento -- a vista ou parcelado, no cartao ou nao. E o
- * unico caminho de criacao usado pelo formulario e pelo WhatsApp, entao a
- * regra de "em que mes conta" mora num lugar so:
+ * unico caminho de criacao usado pelo formulario, pelo WhatsApp e pelo Apple
+ * Pay, entao a regra de "em que mes conta" mora num lugar so:
  *  - sem cartao e a vista: data = data da compra (como sempre foi);
  *  - no cartao: cada parcela conta no vencimento da sua fatura;
  *  - parcelado sem cartao (carne): uma parcela por mes a partir da compra.
@@ -108,10 +110,15 @@ export async function registrarLancamento(compra: NovaCompra): Promise<Parcela[]
       parcelamentoId,
       parcelaNumero: parcelamentoId ? p.numero : null,
       parcelaTotal: parcelamentoId ? quantidade : null,
-      // So a 1a parcela carrega a mensagem do WhatsApp: e ela que deduplica
-      // um reenvio (whatsappMessageId e unico).
+      // So a 1a parcela carrega a mensagem do WhatsApp ou o id da captura: e
+      // isso que deduplica um reenvio (os dois campos sao unicos).
       ...(i === 0
-        ? { whatsappMessageId: compra.whatsappMessageId, mensagemOriginal: compra.mensagemOriginal, remetente: compra.remetente }
+        ? {
+            whatsappMessageId: compra.whatsappMessageId,
+            capturaId: compra.capturaId,
+            mensagemOriginal: compra.mensagemOriginal,
+            remetente: compra.remetente,
+          }
         : {}),
     })),
   });

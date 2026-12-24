@@ -41,6 +41,15 @@ Login por email+senha, implementado na mão (sem NextAuth/Auth.js): JWT assinado
 - Limite de tentativas (tabela `AuthAttempt`, regras em `src/lib/auth/limite-tentativas.ts`): 5 erros seguidos do mesmo email+IP ou 20 erros do mesmo IP em 15 min bloqueiam o login; 10 cadastros do mesmo IP por hora bloqueiam o cadastro. O histórico é apagado após 7 dias.
 - Cabeçalhos de segurança (anti-iframe, HSTS, Referrer-Policy etc.) ficam em `next.config.ts`.
 
+## Compras do Apple Pay
+
+Uma automação do app Atalhos (iPhone) manda cada compra por aproximação pra `POST /api/captura`, com `{ valor, loja, cartao }`. O passo a passo pro usuário fica em `/settings/apple-pay` (botão "Apple Pay" na página Cartões).
+
+- Autenticação por uma chave própria por pessoa (`Authorization: Bearer fin_...`, tabela `ChaveCaptura`), que não expira e só lança compras — o JWT da sessão não serve aqui, nem a chave serve no resto da API. No banco fica só o hash.
+- O iPhone não manda um id da compra. Avisos iguais (pessoa, valor, loja e cartão) em cerca de 30 a 60 segundos contam como um só, garantido pelo índice único `Transaction.capturaId`.
+- A resposta é texto puro, porque vai direto pra notificação do iPhone.
+- Regras de leitura (valor, cartão, repetição) em `src/lib/captura/compra.ts`.
+
 ## Requisitos
 
 - Node.js 20+

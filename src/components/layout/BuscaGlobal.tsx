@@ -17,6 +17,7 @@ import {
   Repeat,
   Search,
   SearchX,
+  Smartphone,
   Sun,
   Tags,
   User,
@@ -55,6 +56,7 @@ const PAGINAS: Atalho[] = [
   { titulo: "Categorias", termos: "categoria palavras-chave", icone: Tags, href: "/settings/categories" },
   { titulo: "Recorrentes", termos: "fixos mensais assinaturas aluguel salario", icone: Repeat, href: "/settings/recurring" },
   { titulo: "WhatsApp", termos: "bot qr code vincular numero celular", icone: MessageCircle, href: "/settings/whatsapp" },
+  { titulo: "Apple Pay", termos: "iphone carteira atalhos automacao aproximacao cartao chave", icone: Smartphone, href: "/settings/apple-pay" },
   { titulo: "Casa", termos: "household convite membros pessoas", icone: Users, href: "/settings/household" },
 ];
 

@@ -60,8 +60,24 @@ model User {
   invitesCriados   HouseholdInvite[] @relation("HouseholdInviteCreatedBy")
   whatsAppLinkCode WhatsAppLinkCode?
   recorrencias     RecurringTransaction[]
+  chaveCaptura     ChaveCaptura?
 
   @@index([householdId])
+}
+
+// Chave que a automacao do iPhone (app Atalhos) manda junto com cada compra
+// do Apple Pay -- ver src/lib/captura. Uma por pessoa: gerar de novo substitui
+// a anterior. So o hash fica guardado; a chave aparece uma vez, ao ser criada.
+model ChaveCaptura {
+  id          String    @id @default(cuid())
+  userId      String    @unique
+  hash        String    @unique
+  // Ultimos caracteres, so pra pessoa reconhecer qual chave esta ativa.
+  sufixo      String
+  criadaEm    DateTime  @default(now())
+  ultimoUsoEm DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 // Linha unica (id fixo, ver src/lib/whatsapp/session.ts) -- estado da unica
@@ -136,6 +152,9 @@ model Transaction {
   mensagemOriginal  String?
   remetente         String?
   whatsappMessageId String?  @unique
+  // Compra vinda do Apple Pay: impede que o mesmo aviso entre duas vezes
+  // (ver idsDaCaptura em src/lib/captura/compra.ts).
+  capturaId         String?  @unique
   origem            String   @default("whatsapp")
   householdId       String
   userId            String?
